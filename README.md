@@ -179,6 +179,41 @@ The list response contains `items`, `page`, `page_size`, and `total`. Page numbe
 
 ## Project status
 
-The portfolio demo covers scraping, repeatable import, paginated retrieval, and on-demand analysis of a stored listing. Role and seniority search filters, a real job source, and scheduled enrichment are possible extensions.
+The portfolio demo runs locally with a synthetic job source. It supports scraping, repeatable import, paginated retrieval, and on-demand AI analysis of a single stored listing.
+
+## Roadmap and scaling plan
+
+The next milestone is a searchable demo in Swagger. Each later phase builds on the same FastAPI and PostgreSQL backend.
+
+### 1. Search and verify the portfolio demo
+
+- [ ] Add `q`, `city`, and `seniority` to `GET /api/v1/jobs`. Search titles and descriptions, and use the current AI analysis for seniority. Apply the same filters to `items` and `total`.
+- [ ] Add a bounded batch mode that selects listings without an analysis for the current content hash, model tag, and prompt version. Re-running the command should skip completed analyses. Changed descriptions should become eligible again.
+- [ ] Add regression tests for duplicate imports, filtered pagination, missing analyses, and analyses that become stale after an edit. Verify the setup from a clean clone and show an example Swagger response.
+
+### 2. Accept URLs and discover listings automatically
+
+- [ ] Start with the URL of a single listing. Fetch the page and look for `JobPosting` structured data in JSON-LD. Map the fields into the same format accepted by the existing importer.
+- [ ] Extend discovery to careers-page URLs. Find candidate listing links using sitemaps, pagination, and repeated card or link patterns, then check each detail page before importing it.
+- [ ] Integrate one permitted real source and keep the synthetic spider for the demo. Prefer an official feed or API when available, and use source-specific selectors where they are more reliable.
+- [ ] Add an optional AI fallback for detail pages with irregular markup. Pass cleaned page text to the model, validate the returned fields with Pydantic, and flag uncertain results for review.
+- [ ] For configured sources, use allowed domains, bounded crawl depth and page counts, per-domain rate limits, and robots.txt rules. Keep crawl runs observable with counts for discovered, imported, skipped, and failed listings.
+
+### 3. Expand enrichment and keep listings fresh
+
+- [ ] Extract work mode, eligibility for remote work from Bulgaria, and required technologies. Use `unknown` when the source does not support a conclusion. Extend the filters so users can find junior or intern roles in Plovdiv or remotely from Bulgaria.
+- [ ] Build a small labeled set of Bulgarian and English listings. Measure classification quality and check the extracted quotes before changing models or prompts.
+- [ ] Schedule collection and enrichment separately. Record crawl outcomes and use last-seen timestamps and successful crawls to identify listings that may have expired.
+- [ ] As the backlog grows, move enrichment to separate workers with bounded concurrency and retries. Keep the existing analysis version key so retrying a task does not create duplicate results.
+
+### 4. Scale when measurements justify it
+
+| Signal | Planned response |
+| --- | --- |
+| Search or count queries slow down | Inspect PostgreSQL query plans, add indexes for the measured filters, then evaluate PostgreSQL full-text search or trigram matching for text queries. |
+| Deep pages become expensive | Consider cursor pagination using the existing sort keys, `first_seen_at` and `id`. |
+| HTTP traffic grows | Run more FastAPI instances against the same PostgreSQL database. Size connection pools for the total number of instances. |
+| AI inference falls behind | Scale analysis workers and model capacity independently of the API. Track backlog size, processing time, and failures. |
+| More people use search | Add a simple search page. A later free-text interface can translate requests such as “junior Python role in Plovdiv or remote” into the same filters. |
 
 See [LICENSE](LICENSE).
