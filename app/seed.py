@@ -1,15 +1,24 @@
-import hashlib
-import json
-
+from app.jobs import make_content_hash
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from typing import NotRequired, TypedDict
 
 from app.db import engine
 from app.models import Job
 
+class SeedJob(TypedDict):
+    source_key: str
+    source_job_key: str
+    url: str
+    title: str
+    company: str
+    location_raw: str
+    city: str | None
+    description_text: str
+    content_hash: NotRequired[str]
 
 def main() -> None:
-    rows = [
+    rows: list[SeedJob] = [
         {
             "source_key": "demo",
             "source_job_key": "1",
@@ -33,11 +42,9 @@ def main() -> None:
     ]
 
     for row in rows:
-        content = json.dumps(
-            [row["title"], row["location_raw"], row["description_text"]],
-            ensure_ascii=False,
+        row["content_hash"] = make_content_hash(
+            row["title"], row["location_raw"], row["description_text"]
         )
-        row["content_hash"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
 
     statement = insert(Job).values(rows).on_conflict_do_nothing(
         constraint="uq_job_source_key"
