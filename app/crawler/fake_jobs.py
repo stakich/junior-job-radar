@@ -1,5 +1,5 @@
 import scrapy
-
+from urllib.parse import urlsplit
 
 class FakeJobsSpider(scrapy.Spider):
     name = "fake_python_jobs"
@@ -41,4 +41,11 @@ class FakeJobsSpider(scrapy.Spider):
             self.logger.warning("Missing description at %s", response.url)
             return
 
-        yield {**job, "description_text": description}
+        source_job_key = urlsplit(job["url"]).path.rsplit("/", 1)[-1]
+
+        yield {
+            **job,
+            "source_key": self.name,
+            "source_job_key": source_job_key,
+            "description_text": description,
+        }
