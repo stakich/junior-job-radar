@@ -1,25 +1,24 @@
-from typing import Literal
 import argparse
 
-from sqlalchemy.orm import Session
-from sqlalchemy import func
-from sqlalchemy.dialects.postgresql import insert
 from ollama import Client
 from pydantic import BaseModel
+from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from app.db import engine
+from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority
 from app.models import Job, JobAnalysis
-from app.jobs import MODEL_NAME, PROMPT_VERSION
-
 
 client = Client(timeout=120)
 
+
 class SeniorityAnalysis(BaseModel):
-    seniority: Literal["intern", "junior", "both", "other", "unknown"]
+    seniority: Seniority
     evidence: str | None
 
 
-def analyze_seniority(description : str) -> SeniorityAnalysis:
+def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     response = client.chat(
         model=MODEL_NAME,
         think=False,
@@ -29,30 +28,36 @@ def analyze_seniority(description : str) -> SeniorityAnalysis:
             {
                 "role": "system",
                 "content": (
-                    "Classify the job's seniority from the description.\n"
+                    "Classify the advertised job's seniority using its title "
+                    "and description.\n"
                     "- intern: the role is an internship or an intern position.\n"
                     "- junior: the role is explicitly junior or entry-level.\n"
-                    "- both: the role explicitly accepts both interns and junior candidates.\n"
+                    "- both: the role explicitly accepts both intern and junior candidates.\n"
                     "- other: the role states another level, such as mid-level or senior.\n"
-                    "- unknown: the description gives no clear indication of the level.\n"
-                    "For a known level, return a short exact quote from the description. "
-                    "For unknown, return null evidence.\n"
-                    'Example: "We offer a software engineering internship." means '
-                    'seniority="intern" and evidence="We offer a software engineering internship."'
+                    "- unknown: the title and description give no clear indication of level.\n"
+                    "For a known level, return a short exact quote from the title "
+                    "or description. For unknown, return null evidence.\n"
+                    'Example: the title "Python Intern" means seniority="intern" '
+                    'and evidence="Python Intern".'
                 ),
             },
-            {"role": "user", "content": description},
+            {
+                "role": "user",
+                "content": f"Title: {title}\nDescription: {description}",
+            },
         ],
     )
 
     result = SeniorityAnalysis.model_validate_json(response.message.content or "")
+    evidence = result.evidence
 
     if result.seniority != "unknown" and (
-            not result.evidence or result.evidence not in description
+        not evidence or (evidence not in title and evidence not in description)
     ):
-        raise ValueError("Evidence must be an exact quote from the job description.")
+        raise ValueError("Evidence must be an exact quote from the title or description.")
 
     return result
+
 
 def save_analysis(
     job_id: int, content_hash: str, analysis: SeniorityAnalysis
@@ -79,6 +84,7 @@ def save_analysis(
         session.execute(statement)
         session.commit()
 
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("job_id", type=int)
@@ -89,9 +95,10 @@ if __name__ == "__main__":
         if job is None:
             parser.error(f"Job with ID {args.job_id} was not found.")
 
+        title = job.title
         description = job.description_text
         content_hash = job.content_hash
 
-    analysis = analyze_seniority(description)
+    analysis = analyze_seniority(title, description)
     save_analysis(args.job_id, content_hash, analysis)
     print(analysis.model_dump_json(indent=2))
