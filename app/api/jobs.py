@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.models import Job
+from app.models import Job, JobAnalysis
+from app.jobs import MODEL_NAME, PROMPT_VERSION
+
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -55,11 +57,19 @@ def list_jobs(
         total=total,
     )
 
+class JobAnalysisResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    seniority: str
+    evidence: str | None
+    analyzed_at: datetime
+
 class JobDetailResponse(JobResponse):
     description_text: str
     first_seen_at: datetime
     last_seen_at: datetime
     is_active: bool
+    analysis: JobAnalysisResponse | None = None
 
 
 @router.get("/{job_id}")
@@ -72,5 +82,19 @@ def get_job(
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    return JobDetailResponse.model_validate(job)
+    analysis = session.scalars(
+        select(JobAnalysis).where(
+            JobAnalysis.job_id == job.id,
+            JobAnalysis.content_hash == job.content_hash,
+            JobAnalysis.model_version == MODEL_NAME,
+            JobAnalysis.prompt_version == PROMPT_VERSION,
+        )
+    ).one_or_none()
+
+    result = JobDetailResponse.model_validate(job)
+
+    if analysis is not None:
+        result.analysis = JobAnalysisResponse.model_validate(analysis)
+
+    return result
 
