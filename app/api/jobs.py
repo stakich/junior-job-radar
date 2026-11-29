@@ -3,16 +3,15 @@ from typing import Annotated
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query, HTTPException, Path
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import Job, JobAnalysis
-from app.jobs import MODEL_NAME, PROMPT_VERSION
+from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority
 
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
-
 
 class JobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -37,13 +36,49 @@ def list_jobs(
     session: Annotated[Session, Depends(get_session)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    city: Annotated[str | None, Query(max_length=100)] = None,
+    seniority: Annotated[Seniority | None, Query()] = None,
+
 ) -> JobPage:
-    active = Job.is_active.is_(True)
-    total = session.scalar(select(func.count()).select_from(Job).where(active)) or 0
+
+    filters = [Job.is_active.is_(True)]
+    search_term = q.strip() if q else ""
+
+    city_name = city.strip() if city else ""
+
+    if city_name:
+        filters.append(func.lower(Job.city) == func.lower(city_name))
+
+    if seniority is not None:
+        matching_analysis = (
+            select(JobAnalysis.id)
+            .where(
+                JobAnalysis.job_id == Job.id,
+                JobAnalysis.content_hash == Job.content_hash,
+                JobAnalysis.model_version == MODEL_NAME,
+                JobAnalysis.prompt_version == PROMPT_VERSION,
+                JobAnalysis.seniority == seniority,
+            )
+            .exists()
+        )
+        filters.append(matching_analysis)
+
+    if search_term:
+        filters.append(
+            or_(
+                Job.title.icontains(search_term, autoescape=True),
+                Job.description_text.icontains(search_term, autoescape=True),
+            )
+        )
+
+    total = session.scalar(
+        select(func.count()).select_from(Job).where(*filters)
+    ) or 0
 
     statement = (
         select(Job)
-        .where(active)
+        .where(*filters)
         .order_by(Job.first_seen_at.desc(), Job.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
