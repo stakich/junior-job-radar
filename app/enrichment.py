@@ -1,10 +1,13 @@
 import argparse
+import re
+
 
 from ollama import Client
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from typing import Literal
 
 from app.db import engine
 from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority
@@ -16,7 +19,8 @@ client = Client(timeout=120)
 class SeniorityAnalysis(BaseModel):
     seniority: Seniority
     evidence: str | None
-
+    work_mode: Literal["onsite", "hybrid", "remote", "unknown"]
+    work_mode_evidence: str | None
 
 def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     response = client.chat(
@@ -39,6 +43,17 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
                     "or description. For unknown, return null evidence.\n"
                     'Example: the title "Python Intern" means seniority="intern" '
                     'and evidence="Python Intern".'
+                    "Company-specific grades such as Engineer I, Engineer II, or L2 "
+                    "do not establish seniority by themselves. Years of experience alone "
+                    "do not establish seniority either. If those are the only clues, return "
+                    '{"seniority": "unknown", "evidence": null}.\n'
+                    "For a known level, quote the exact words that explicitly establish it.\n"
+                    "\nClassify the work mode independently of seniority. "
+                    "Use hybrid for an explicit hybrid label or a stated mix of office and remote work. "
+                    "Use remote for a fully remote role and onsite for a role explicitly based on site. "
+                    "A city alone is insufficient. If unclear, return work_mode='unknown' "
+                    "with null work_mode_evidence. Otherwise, copy a short exact quote "
+                    "from the title or description that establishes the work mode."
                 ),
             },
             {
@@ -49,12 +64,25 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     )
 
     result = SeniorityAnalysis.model_validate_json(response.message.content or "")
-    evidence = result.evidence
 
-    if result.seniority != "unknown" and (
-        not evidence or (evidence not in title and evidence not in description)
-    ):
+    evidence = result.evidence
+    if result.seniority == "unknown":
+        result.evidence = None
+    elif not evidence or (evidence not in title and evidence not in description):
         raise ValueError("Evidence must be an exact quote from the title or description.")
+    elif result.seniority == "junior" and not re.search(
+            r"\b(?:junior|entry[- ]level)\b", evidence, flags=re.IGNORECASE
+    ):
+        result.seniority = "unknown"
+        result.evidence = None
+
+    mode_evidence = result.work_mode_evidence
+    if result.work_mode == "unknown":
+        result.work_mode_evidence = None
+    elif not mode_evidence or (
+            mode_evidence not in title and mode_evidence not in description
+    ):
+        raise ValueError("Work mode evidence must be an exact quote from the job.")
 
     return result
 
@@ -69,6 +97,8 @@ def save_analysis(
         prompt_version=PROMPT_VERSION,
         seniority=analysis.seniority,
         evidence=analysis.evidence,
+        work_mode=analysis.work_mode,
+        work_mode_evidence=analysis.work_mode_evidence,
     )
 
     statement = statement.on_conflict_do_update(
@@ -77,6 +107,8 @@ def save_analysis(
             "seniority": statement.excluded.seniority,
             "evidence": statement.excluded.evidence,
             "analyzed_at": func.now(),
+            "work_mode": statement.excluded.work_mode,
+            "work_mode_evidence": statement.excluded.work_mode_evidence,
         },
     )
 

@@ -29,6 +29,12 @@ def find_job_posting(response: HtmlResponse) -> dict | None:
 
     return None
 
+def clean_description(description: str) -> str:
+    parts = Selector(text=description).xpath(
+        "//text()[not(ancestor::script) and not(ancestor::style)]"
+    ).getall()
+    return " ".join(" ".join(parts).split())
+
 def normalize_job_posting(posting: dict, url: str) -> dict[str, str | None] | None:
     title = posting.get("title")
     description = posting.get("description")
@@ -37,10 +43,7 @@ def normalize_job_posting(posting: dict, url: str) -> dict[str, str | None] | No
     if not isinstance(description, str):
         return None
 
-    parts = Selector(text=description).xpath(
-        "//text()[not(ancestor::script) and not(ancestor::style)]"
-    ).getall()
-    description_text = " ".join(" ".join(parts).split())
+    description_text = clean_description(description)
     if not description_text:
         return None
 

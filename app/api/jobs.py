@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import Job, JobAnalysis
-from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority
+from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority, WorkMode
 
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
@@ -39,6 +39,7 @@ def list_jobs(
     q: Annotated[str | None, Query(max_length=100)] = None,
     city: Annotated[str | None, Query(max_length=100)] = None,
     seniority: Annotated[Seniority | None, Query()] = None,
+    work_mode: Annotated[WorkMode | None, Query()] = None,
 
 ) -> JobPage:
 
@@ -50,19 +51,23 @@ def list_jobs(
     if city_name:
         filters.append(func.lower(Job.city) == func.lower(city_name))
 
-    if seniority is not None:
-        matching_analysis = (
-            select(JobAnalysis.id)
-            .where(
-                JobAnalysis.job_id == Job.id,
-                JobAnalysis.content_hash == Job.content_hash,
-                JobAnalysis.model_version == MODEL_NAME,
-                JobAnalysis.prompt_version == PROMPT_VERSION,
-                JobAnalysis.seniority == seniority,
-            )
-            .exists()
+    if seniority is not None or work_mode is not None:
+        analysis_filters = [
+            JobAnalysis.job_id == Job.id,
+            JobAnalysis.content_hash == Job.content_hash,
+            JobAnalysis.model_version == MODEL_NAME,
+            JobAnalysis.prompt_version == PROMPT_VERSION,
+        ]
+
+        if seniority is not None:
+            analysis_filters.append(JobAnalysis.seniority == seniority)
+
+        if work_mode is not None:
+            analysis_filters.append(JobAnalysis.work_mode == work_mode)
+
+        filters.append(
+            select(JobAnalysis.id).where(*analysis_filters).exists()
         )
-        filters.append(matching_analysis)
 
     if search_term:
         filters.append(
@@ -98,6 +103,8 @@ class JobAnalysisResponse(BaseModel):
     seniority: str
     evidence: str | None
     analyzed_at: datetime
+    work_mode: WorkMode | None
+    work_mode_evidence: str | None
 
 class JobDetailResponse(JobResponse):
     description_text: str
