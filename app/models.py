@@ -49,6 +49,8 @@ class JobAnalysis(Base):
     prompt_version: Mapped[str] = mapped_column(String(50))
     seniority: Mapped[str] = mapped_column(String(20))
     evidence: Mapped[str | None] = mapped_column(Text)
+    work_mode: Mapped[str | None] = mapped_column(String(20))
+    work_mode_evidence: Mapped[str | None] = mapped_column(Text)
     analyzed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

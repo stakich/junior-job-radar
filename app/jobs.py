@@ -3,9 +3,9 @@ import json
 from typing import Literal
 
 MODEL_NAME = "qwen3:4b"
-PROMPT_VERSION = "seniority-v2"
+PROMPT_VERSION = "seniority-v5"
 Seniority = Literal["intern", "junior", "both", "other", "unknown"]
-
+WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
 
 def make_content_hash(title: str, location_raw: str, description_text: str) -> str:
     content = json.dumps([title, location_raw, description_text], ensure_ascii=False)
