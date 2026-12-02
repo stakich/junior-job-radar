@@ -54,3 +54,15 @@ class JobAnalysis(Base):
     analyzed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class JobAnalysisFailure(Base):
+    __tablename__ = "job_analysis_failure"
+
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model_version: Mapped[str] = mapped_column(String(100), primary_key=True)
+    prompt_version: Mapped[str] = mapped_column(String(50), primary_key=True)
+    failure_count: Mapped[int] = mapped_column()

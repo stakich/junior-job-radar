@@ -22,6 +22,9 @@ class SeniorityAnalysis(BaseModel):
     work_mode: Literal["onsite", "hybrid", "remote", "unknown"]
     work_mode_evidence: str | None
 
+class InvalidEvidenceError(ValueError):
+    """The model returned evidence that does not occur in the job text."""
+
 def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     response = client.chat(
         model=MODEL_NAME,
@@ -73,7 +76,7 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     if result.seniority == "unknown":
         result.evidence = None
     elif not evidence or (evidence not in title and evidence not in description):
-        raise ValueError("Evidence must be an exact quote from the title or description.")
+        raise InvalidEvidenceError("Evidence must be an exact quote from the title or description.")
     elif result.seniority == "junior" and not re.search(
             r"\b(?:junior|entry[- ]level)\b", evidence, flags=re.IGNORECASE
     ):
@@ -86,7 +89,7 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     elif not mode_evidence or (
             mode_evidence not in title and mode_evidence not in description
     ):
-        raise ValueError("Work mode evidence must be an exact quote from the job.")
+        raise InvalidEvidenceError("Work mode evidence must be an exact quote from the job.")
 
     return result
 
