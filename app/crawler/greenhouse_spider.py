@@ -5,6 +5,48 @@ import scrapy
 
 from app.crawler.job_posting import clean_description
 
+CITY_NAMES = {
+    "plovdiv": "Plovdiv",
+    "пловдив": "Plovdiv",
+    "sofia": "Sofia",
+    "софия": "Sofia",
+}
+
+
+def extract_city(location: str) -> str | None:
+    parts = [part.strip().casefold() for part in location.split(",")]
+
+    if len(parts) == 1:
+        return CITY_NAMES.get(parts[0])
+
+    if len(parts) == 2 and parts[1] in {"bulgaria", "българия"}:
+        return CITY_NAMES.get(parts[0])
+
+    return None
+
+def resolve_city(location: str, description: str) -> str | None:
+    if location.strip().casefold() not in {"bulgaria", "българия"}:
+        return extract_city(location)
+
+    labels = re.split(
+        r"\b(?:location|локация|местоположение)\s*:\s*",
+        description,
+        flags=re.IGNORECASE,
+    )
+    if len(labels) != 2:
+        return None
+
+    match = re.match(
+        r"(?P<city>[^\W\d_]+)\s*,\s*(?:Bulgaria|България)\b"
+        r"(?:\s*[-–—]\s*(?:hybrid|onsite|on-site|remote)\b)?"
+        r"(?=\s*(?:$|[.;]|\bWorking hours\s*:))",
+        labels[1],
+        flags=re.IGNORECASE,
+    )
+    if match is None:
+        return None
+
+    return extract_city(match.group("city"))
 
 class GreenhouseJobsSpider(scrapy.Spider):
     name = "greenhouse_jobs"
@@ -19,7 +61,13 @@ class GreenhouseJobsSpider(scrapy.Spider):
             raise ValueError("Provide a valid Greenhouse board token.")
 
         self.board = board.lower()
-        self.location_filter = location.strip().casefold()
+        location_filter = location.strip().casefold()
+
+        if location_filter in {"bulgaria", "българия"}:
+            self.location_terms = ("bulgaria", "българия")
+        else:
+            self.location_terms = (location_filter,) if location_filter else ()
+
         self.limit = int(limit)
         if self.limit < 1:
             raise ValueError("limit must be at least 1.")
@@ -33,7 +81,11 @@ class GreenhouseJobsSpider(scrapy.Spider):
 
         for entry in response.json()["jobs"]:
             location = (entry.get("location") or {}).get("name") or ""
-            if self.location_filter not in location.casefold():
+            location_text = location.casefold()
+
+            if self.location_terms and not any(
+                    term in location_text for term in self.location_terms
+            ):
                 continue
 
             job_id = entry.get("id")
@@ -50,7 +102,7 @@ class GreenhouseJobsSpider(scrapy.Spider):
                 "title": title.strip(),
                 "company": entry.get("company_name") or self.board,
                 "location_raw": location,
-                "city": None,
+                "city": resolve_city(location, description),
                 "description_text": description,
             }
 
