@@ -42,11 +42,15 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
                     "For a known level, return a short exact quote from the title "
                     "or description. For unknown, return null evidence.\n"
                     'Example: the title "Python Intern" means seniority="intern" '
-                    'and evidence="Python Intern".'
+                    'and evidence="Python Intern".\n'
                     "Company-specific grades such as Engineer I, Engineer II, or L2 "
                     "do not establish seniority by themselves. Years of experience alone "
-                    "do not establish seniority either. If those are the only clues, return "
-                    '{"seniority": "unknown", "evidence": null}.\n'
+                    "do not establish seniority either.\n"
+                    'Example: for the title "Customer Support Engineer II" and the '
+                    'description "Location: Sofia, Bulgaria - hybrid", return:\n'
+                    '{"seniority": "unknown", "evidence": null, '
+                    '"work_mode": "hybrid", '
+                    '"work_mode_evidence": "Sofia, Bulgaria - hybrid"}\n'
                     "For a known level, quote the exact words that explicitly establish it.\n"
                     "\nClassify the work mode independently of seniority. "
                     "Use hybrid for an explicit hybrid label or a stated mix of office and remote work. "

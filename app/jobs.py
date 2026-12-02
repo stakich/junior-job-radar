@@ -3,7 +3,7 @@ import json
 from typing import Literal
 
 MODEL_NAME = "qwen3:4b"
-PROMPT_VERSION = "seniority-v5"
+PROMPT_VERSION = "seniority-v6"
 Seniority = Literal["intern", "junior", "both", "other", "unknown"]
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
 
