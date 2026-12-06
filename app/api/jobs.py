@@ -6,11 +6,11 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
+
 from app.db import get_session
 from app.models import Job, JobAnalysis
 from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority, WorkMode
-
-
+from app.locations import CITY_NAMES
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
 class JobResponse(BaseModel):
@@ -49,7 +49,8 @@ def list_jobs(
     city_name = city.strip() if city else ""
 
     if city_name:
-        filters.append(func.lower(Job.city) == func.lower(city_name))
+        search_city = CITY_NAMES.get(city_name.casefold(), city_name)
+        filters.append(func.lower(Job.city) == func.lower(search_city))
 
     if seniority is not None or work_mode is not None:
         analysis_filters = [
