@@ -47,3 +47,20 @@ def test_incomplete_model_reply_is_rejected(monkeypatch):
         item["loc"] for item in error.value.errors() if item["type"] == "missing"
     }
     assert missing_fields == {("work_mode",), ("work_mode_evidence",)}
+
+def test_accepts_bulgarian_junior_evidence(monkeypatch):
+    title = "Младши Python разработчик"
+    mock_model_reply(
+        monkeypatch,
+        {
+            "seniority": "junior",
+            "evidence": title,
+            "work_mode": "unknown",
+            "work_mode_evidence": None,
+        },
+    )
+
+    result = enrichment.analyze_seniority(title, "Ще разработваш API с Python.")
+
+    assert result.seniority == "junior"
+    assert result.evidence == title

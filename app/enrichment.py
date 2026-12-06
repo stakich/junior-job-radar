@@ -46,6 +46,12 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
                     "or description. For unknown, return null evidence.\n"
                     'Example: the title "Python Intern" means seniority="intern" '
                     'and evidence="Python Intern".\n'
+                    "Apply the same rules to Bulgarian job ads. "
+                    "'Младши Python разработчик' indicates junior. "
+                    "'Python стажант' indicates intern. "
+                    "Classify the advertised role itself. For example, 'ще обучаваш стажанти' "
+                    "describes a responsibility and does not establish an internship.\n"
+                    "Quote the original wording, without translating it.\n"
                     "Company-specific grades such as Engineer I, Engineer II, or L2 "
                     "do not establish seniority by themselves. Years of experience alone "
                     "do not establish seniority either.\n"
@@ -77,8 +83,11 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
         result.evidence = None
     elif not evidence or (evidence not in title and evidence not in description):
         raise InvalidEvidenceError("Evidence must be an exact quote from the title or description.")
+
     elif result.seniority == "junior" and not re.search(
-            r"\b(?:junior|entry[- ]level)\b", evidence, flags=re.IGNORECASE
+            r"\b(?:junior|entry[- ]level|младш(?:и|а|ият|ата|ите))\b",
+            evidence,
+            flags=re.IGNORECASE,
     ):
         result.seniority = "unknown"
         result.evidence = None
