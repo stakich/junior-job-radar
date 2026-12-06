@@ -138,3 +138,56 @@ def test_job_detail_hides_analysis_after_description_changes(tmp_path, monkeypat
             assert after.json()["analysis"] is None
     finally:
         test_engine.dispose()
+
+def test_city_filter_matches_aliases_and_preserves_other_cities(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'city-filter.db'}")
+
+    def get_test_session():
+        with Session(engine) as session:
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, get_test_session)
+
+    try:
+        Base.metadata.create_all(engine)
+
+        with Session(engine) as session:
+            for job_id, city in [(1, "Sofia"), (2, "Plovdiv"), (3, "Varna")]:
+                title = "Python Developer"
+                description = "Build APIs with Python."
+
+                session.add(
+                    Job(
+                        id=job_id,
+                        source_key="test",
+                        source_job_key=str(job_id),
+                        url=f"https://example.com/jobs/{job_id}",
+                        title=title,
+                        company="Example",
+                        city=city,
+                        location_raw=city,
+                        description_text=description,
+                        content_hash=make_content_hash(title, city, description),
+                    )
+                )
+            session.commit()
+
+        cases = [
+            ("София", [1]),
+            ("Sofia", [1]),
+            (" СОФИЯ ", [1]),
+            ("Пловдив", [2]),
+            ("varna", [3]),
+            ("Berlin", []),
+        ]
+
+        with TestClient(app) as client:
+            for query, expected_ids in cases:
+                response = client.get("/api/v1/jobs", params={"city": query})
+                assert response.status_code == 200, query
+
+                page = response.json()
+                assert [job["id"] for job in page["items"]] == expected_ids, query
+                assert page["total"] == len(expected_ids), query
+    finally:
+        engine.dispose()

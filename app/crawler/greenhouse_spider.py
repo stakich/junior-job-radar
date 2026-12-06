@@ -4,13 +4,7 @@ from html import unescape
 import scrapy
 
 from app.crawler.job_posting import clean_description
-
-CITY_NAMES = {
-    "plovdiv": "Plovdiv",
-    "пловдив": "Plovdiv",
-    "sofia": "Sofia",
-    "софия": "Sofia",
-}
+from app.locations import CITY_NAMES
 
 
 def extract_city(location: str) -> str | None:
