@@ -2,6 +2,7 @@ import json
 
 import pytest
 from scrapy.http import TextResponse
+from scrapy.exceptions import CloseSpider
 
 from app.crawler.greenhouse_spider import GreenhouseJobsSpider, resolve_city
 
@@ -86,3 +87,51 @@ def test_country_filter_accepts_both_spellings(country_filter):
 )
 def test_resolve_city(location, description, expected_city):
     assert resolve_city(location, description) == expected_city
+
+def test_full_crawl_stops_when_job_has_no_url():
+    spider = GreenhouseJobsSpider(board="conga", full="true")
+    response = TextResponse(
+        url=spider.start_urls[0],
+        body=json.dumps({
+            "jobs": [{
+                "id": 42,
+                "title": "Python Intern",
+                "content": "<p>Build APIs with Python.</p>",
+                "location": {"name": "Bulgaria"},
+            }],
+        }).encode("utf-8"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CloseSpider) as error:
+        list(spider.parse(response))
+
+    assert error.value.reason == "invalid_greenhouse_job"
+
+    assert spider.snapshot_complete is False
+
+def test_full_crawl_exports_more_than_the_default_limit():
+    spider = GreenhouseJobsSpider(board="conga", full="true")
+    jobs = [
+        {
+            "id": number,
+            "title": f"Python Developer {number}",
+            "absolute_url": f"https://example.com/jobs/{number}",
+            "content": "<p>Build APIs with Python.</p>",
+            "location": {"name": "Bulgaria" if number % 2 else "Remote Germany"},
+        }
+        for number in range(1, 7)
+    ]
+    response = TextResponse(
+        url=spider.start_urls[0],
+        body=json.dumps({"jobs": jobs}).encode("utf-8"),
+        encoding="utf-8",
+    )
+
+    exported = list(spider.parse(response))
+
+    assert [job["source_job_key"] for job in exported] == [
+        f"conga:{number}" for number in range(1, 7)
+    ]
+
+    assert spider.snapshot_complete is True
