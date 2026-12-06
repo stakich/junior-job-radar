@@ -9,6 +9,13 @@ from app.locations import CITY_NAMES
 
 
 def extract_city(location: str) -> str | None:
+    location = re.sub(
+        r"\s*[-–—]\s*(?:hybrid|remote|on[- ]?site)\s*$",
+        "",
+        location,
+        flags=re.IGNORECASE,
+    )
+
     parts = [part.strip().casefold() for part in location.split(",")]
 
     if len(parts) == 1:
