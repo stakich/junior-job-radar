@@ -18,6 +18,8 @@ from app.crawler.greenhouse_spider import GreenhouseJobsSpider, resolve_city
         ("", None),
         ("Bulgaria", None),
         ("България", None),
+        ("Sofia, Bulgaria - Hybrid", "Sofia"),
+        ("Sofia / Plovdiv, Bulgaria - Hybrid", None),
     ],
 )
 def test_spider_exports_city_and_preserves_original_location(location, expected_city):
