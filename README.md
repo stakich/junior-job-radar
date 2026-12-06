@@ -1,12 +1,13 @@
 # Junior Job Radar
 
-Junior Job Radar is a Python portfolio project that collects job listings, stores them in PostgreSQL, and extracts seniority and work mode from their titles and descriptions with a local language model. A FastAPI service exposes the listings and their saved analyses. The demo uses [Fake Python Jobs](https://realpython.github.io/fake-jobs/), local HTML fixtures for structured job posting discovery, and the public Conga job board on Greenhouse.
+Junior Job Radar is a Python portfolio project that collects job listings, stores them in PostgreSQL, and extracts seniority and work mode from their titles and descriptions with a local language model. A FastAPI service exposes the listings and their saved analyses. The demo uses [Fake Python Jobs](https://realpython.github.io/fake-jobs/), local HTML fixtures for structured job posting discovery, and the public Conga and Insurify job boards on Greenhouse.
 
 ## Features
 
 - Scrape Fake Python Jobs or start from a listing URL with `JobPosting` JSON-LD.
 - Discover candidate links on a careers page, follow them, and export normalized listings as JSON Lines (JSONL).
-- Read published listings and full descriptions from a public Greenhouse job board.
+- Sync one or more Greenhouse boards, import listings for Bulgaria, and mark removed listings inactive after a verified complete crawl.
+- Run a multi-board refresh followed by one bounded AI batch from a single command or a local cron schedule.
 - Validate and import the export into PostgreSQL. Reimporting updates existing listings by source and listing key.
 - Analyze a single job or a bounded batch with Ollama and Qwen3 4B. The model reads the title and description and returns seniority and work mode with separate supporting quotes.
 - Search active jobs by text, city, seniority, and work mode. Retrieve paginated results and view the current AI analysis in the job detail endpoint.
@@ -50,7 +51,7 @@ flowchart TD
 | Source-specific listing identity | `job` is unique on `(source_key, source_job_key)`. PostgreSQL can update the corresponding row on repeat imports while preserving its internal ID and first-seen time. The Fake Python Jobs spider uses the last URL path component. The JSON-LD spider derives the key from a SHA-256 hash of the URL after removing its fragment. Greenhouse uses the board token and the published job ID. |
 | Separate table for AI results | `job_analysis` links to `job` and identifies a result by `(job_id, content_hash, model_version, prompt_version)`. The same combination can be updated in place. A changed input or version can have a separate analysis. |
 | SHA-256 for input versioning | The hash covers the title, original location, and description. The detail endpoint displays an analysis only when its hash, model tag, and prompt version match the current values. The current model is identified by its configured Ollama tag. |
-| Structured results with evidence | The model returns seniority and work mode with a quote for each known label. Pydantic validates allowed labels, and application code verifies that evidence appears verbatim in the original title or description. A junior label also requires an explicit junior or entry-level signal in its quote. |
+| Structured results with evidence | The model returns seniority and work mode with a quote for each known label. Pydantic validates allowed labels, and application code verifies that evidence appears verbatim in the original title or description. A junior label also requires an explicit junior or entry-level signal in its quote, including supported Bulgarian forms such as `младши`. |
 | Analysis outside the HTTP request | The single-job or batch command reads a job and saves the model result. The batch selects active jobs without a matching input hash, model, and prompt version. API requests read the prepared data from PostgreSQL. |
 | Structured discovery | The JSON-LD spider uses simple URL-path rules to discover candidates on a careers page, then checks each candidate for a `JobPosting` object. The normalizer handles plain or HTML descriptions and maps the first location object to the current single-city schema. |
 | Alembic migrations | A fresh database can be brought to the same schema with the migration files committed to Git. |
@@ -61,6 +62,7 @@ flowchart TD
 | --- | --- |
 | `job` | Source identity, listing URL, title, employer, location, description, content hash, activity status, and first/last-seen timestamps |
 | `job_analysis` | Listing ID, input hash, model tag, prompt version, seniority, work mode, supporting quotes, and analysis timestamp |
+| `job_analysis_failure` | Count of invalid model responses per listing, input hash, model tag, and prompt version |
 
 Seniority is one of `intern`, `junior`, `both`, `other`, or `unknown`. Work mode is `onsite`, `hybrid`, `remote`, or `unknown`. Older analysis rows can have a null work mode. An explicit `unknown` means the current analysis could not establish the mode.
 
@@ -159,7 +161,27 @@ python -m scrapy runspider app/crawler/greenhouse_spider.py \
 python -m app.import_jobs /tmp/greenhouse-jobs.jsonl
 ```
 
-This example exports up to two matching listings from the public Conga board. The available listings can change. The spider filters by the original location label and stores it in `location_raw`. The current Greenhouse mapper leaves `city` unset.
+This example exports up to two matching listings from the public Conga board. The available listings can change. The spider filters by the original location label and stores it in `location_raw`. The mapper recognizes Sofia and Plovdiv in Bulgarian and English. It can extract a city from an explicit location in the description when the board supplies only the country. Ambiguous locations can have `city: null`.
+
+### Refresh live listings
+
+```bash
+# Verify a complete crawl and export for one board.
+python -m app.sync_greenhouse conga --dry-run
+
+# Sync both boards, then analyze up to 10 pending active jobs across sources.
+python -u -m app.refresh_jobs conga insurify --limit 10
+```
+
+A refresh prints one `Board: ...` summary per board and one `Selected ..., saved ..., failed ...` summary for enrichment. Each successful full sync imports jobs whose original location contains `Bulgaria` or `България`. It compares existing records against **all** listing IDs in the board's verified export, then marks missing listings from that board inactive in the same transaction. Empty, incomplete, or duplicate exports fail validation. If a board sync fails, the refresh exits before enrichment. Earlier successful board syncs have already committed.
+
+To schedule the refresh on Linux, open `crontab -e` and add a single line. Replace `/absolute/path/to/junior-job-radar` with your checkout path. This example runs daily at 09:00 in the cron daemon's time zone. Leave PostgreSQL and Ollama running at the scheduled time.
+
+```cron
+0 9 * * * cd /absolute/path/to/junior-job-radar && /usr/bin/flock -n "$HOME/.junior-job-radar-refresh.lock" .venv/bin/python -u -m app.refresh_jobs conga insurify --limit 10 >> "$HOME/junior-job-radar-refresh.log" 2>&1
+```
+
+Use `tail -n 40 ~/junior-job-radar-refresh.log` after the scheduled time to verify the two board summaries and the batch result.
 
 ### Analyze a saved listing
 
@@ -178,7 +200,7 @@ python -m app.enrichment "$job_id"
 curl --fail-with-body "http://127.0.0.1:8001/api/v1/jobs/$job_id"
 ```
 
-The CLI should report `intern` with evidence such as `Internship.`. The detail response shows the saved result under `analysis`. Repeat the command to verify that the current version uses the same analysis record. The current prompt version is `seniority-v5`. It evaluates seniority and work mode independently and accepts evidence from the original title or description. For example, an explicit hybrid label can produce `work_mode: "hybrid"` even when seniority is `unknown`.
+The CLI should report `intern` with evidence such as `Internship.`. The detail response shows the saved result under `analysis`. Repeat the command to verify that the current version uses the same analysis record. The current prompt version is `seniority-v7`. It evaluates seniority and work mode independently and accepts evidence from the original title or description. For example, an explicit hybrid label can produce `work_mode: "hybrid"` even when seniority is `unknown`.
 
 ### Analyze a batch of pending listings
 
@@ -188,7 +210,7 @@ curl --fail-with-body 'http://127.0.0.1:8001/api/v1/jobs?q=backend&seniority=int
 curl --fail-with-body 'http://127.0.0.1:8001/api/v1/jobs?work_mode=hybrid'
 ```
 
-The command processes up to 20 active jobs that have no analysis for the current hash, model, and prompt version. If all pending jobs fit within the limit and the batch succeeds, rerunning it reports `Analyzed 0 jobs`. Open Swagger to combine the search parameters or inspect the `analysis` field on a detail response.
+The command processes up to 20 active jobs that have no analysis for the current hash, model, and prompt version. A subsequent run with no eligible listings reports `Selected 0, saved 0, failed 0`. After three invalid model responses for the same listing, input hash, model tag, and prompt version, the batch skips that combination. Open Swagger to combine the search parameters or inspect the `analysis` field on a detail response.
 
 ## HTTP endpoints
 
@@ -205,7 +227,7 @@ The list response contains `items`, `page`, `page_size`, and `total`. Filters ap
 | Query parameter | Behavior |
 | --- | --- |
 | `q` | Up to 100 characters. Matches a case-insensitive substring in the title or description. |
-| `city` | Up to 100 characters. Matches the stored city case-insensitively. |
+| `city` | Up to 100 characters. Matches the stored city case-insensitively and accepts configured aliases such as `София` and `Пловдив`. |
 | `seniority` | Matches the exact seniority label from the current AI analysis. |
 | `work_mode` | Matches the exact work-mode label from the current AI analysis. |
 
@@ -226,6 +248,9 @@ Page numbers start at 1, and page size is limited to 100. Invalid path or query 
 | `app/crawler/job_posting.py` | JSON-LD extraction and listing normalization |
 | `app/crawler/job_posting_spider.py` | URL-driven spider with detail and careers-page modes |
 | `app/crawler/greenhouse_spider.py` | Public Greenhouse board importer source with location and export limits |
+| `app/locations.py` | Shared Greenhouse and API city aliases |
+| `app/sync_greenhouse.py` | Verified full-board import and deactivation of missing listings |
+| `app/refresh_jobs.py` | Sequential board syncs followed by a single enrichment batch |
 | `app/seed.py` | Repeatable demo data setup |
 | `app/import_jobs.py` | JSONL validation and PostgreSQL upsert |
 | `app/enrichment.py` | Analysis of a single persisted listing |
@@ -238,12 +263,12 @@ Page numbers start at 1, and page size is limited to 100. Invalid path or query 
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest -q tests/test_jobs.py tests/test_job_posting.py
+python -m pytest -q -rs
 ```
 
 The API tests use temporary SQLite databases. They verify filtered pagination and that an analysis is hidden after the listing content changes. The JSON-LD test verifies extraction from a nested `@graph`.
 
-The upsert integration test uses a separate PostgreSQL database. Create it once, using the same local PostgreSQL service as the demo:
+The PostgreSQL integration tests cover reimports, enrichment retry limits, and board-scoped deactivation. Use a separate test database. Create it once, using the same local PostgreSQL service as the demo:
 
 ```bash
 docker compose exec db psql -U job_radar -d postgres -c 'CREATE DATABASE job_radar_test;'
@@ -255,7 +280,7 @@ DATABASE_URL="$TEST_DATABASE_URL" python -m alembic upgrade head
 python -m pytest -q
 ```
 
-Use the password and host port configured for your local database. The integration test skips when `TEST_DATABASE_URL` is unset. With the test database configured, the suite contains four tests.
+Use the password and host port configured for your local database. PostgreSQL integration tests are skipped when `TEST_DATABASE_URL` is unset. GitHub Actions starts PostgreSQL 16, applies Alembic migrations, and runs the full suite on pull requests and pushes to `main`.
 
 ## Troubleshooting
 
@@ -270,11 +295,11 @@ Use the password and host port configured for your local database. The integrati
 
 ## Project status
 
-The portfolio demo runs locally with a synthetic job source, JSON-LD fixtures, and a public Greenhouse board. It covers discovery, repeatable import, filtered retrieval, and AI analysis of seniority and work mode on demand or in a bounded batch.
+The portfolio demo runs locally with a synthetic job source, JSON-LD fixtures, and the public Conga and Insurify boards. It covers discovery, repeatable import, board-scoped deactivation, filtered retrieval, and AI analysis of seniority and work mode. The full refresh has been verified manually. The first scheduled cron run is a separate local check.
 
 ## Roadmap and scaling plan
 
-The next milestone is to verify the full demo from a clean clone and record it. Later phases build on the same FastAPI and PostgreSQL backend.
+The next milestone is a small web interface backed by the existing FastAPI endpoints. Start with keyword and city filters and paginated listing cards. Then add seniority and work-mode filters, a listing detail view with the saved evidence, and a link to the original posting. Verify the full flow from a clean clone before recording the demo.
 
 ### 1. Search and verify the portfolio demo
 
@@ -297,7 +322,8 @@ The next milestone is to verify the full demo from a clean clone and record it. 
 - [x] Extract work mode with a supporting quote, show it in job details, and filter by it in the API.
 - [ ] Extract eligibility for remote work from Bulgaria and required technologies. Use `unknown` when the source does not support a conclusion. Extend the filters so users can find junior or intern roles in Plovdiv or remotely from Bulgaria.
 - [ ] Build a small labeled set of Bulgarian and English listings. Measure classification quality and check the extracted quotes before changing models or prompts.
-- [ ] Schedule collection and enrichment separately. Record crawl outcomes and use last-seen timestamps and successful crawls to identify listings that may have expired.
+- [x] Sync multiple Greenhouse boards in one refresh, deactivate missing listings after a verified board snapshot, and run one bounded enrichment batch.
+- [ ] Verify the scheduled run on the target machine and persist refresh outcomes for operational monitoring.
 - [ ] As the backlog grows, move enrichment to separate workers with bounded concurrency and retries. Keep the existing analysis version key so retrying a task does not create duplicate results.
 
 ### 4. Scale when measurements justify it
@@ -308,6 +334,6 @@ The next milestone is to verify the full demo from a clean clone and record it. 
 | Deep pages become expensive | Consider cursor pagination using the existing sort keys, `first_seen_at` and `id`. |
 | HTTP traffic grows | Run more FastAPI instances against the same PostgreSQL database. Size connection pools for the total number of instances. |
 | AI inference falls behind | Scale analysis workers and model capacity independently of the API. Track backlog size, processing time, and failures. |
-| More people use search | Add a simple search page. A later free-text interface can translate requests such as “junior Python role in Plovdiv or remote” into the same filters. |
+| Users need more flexible search | Evaluate natural-language queries after the basic search page and filters are in use. |
 
 See [LICENSE](LICENSE).
