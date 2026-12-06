@@ -3,6 +3,7 @@ from html import unescape
 
 import scrapy
 
+from scrapy.exceptions import CloseSpider
 from app.crawler.job_posting import clean_description
 from app.locations import CITY_NAMES
 
@@ -48,22 +49,36 @@ class GreenhouseJobsSpider(scrapy.Spider):
     custom_settings = {"ROBOTSTXT_OBEY": True}
 
     def __init__(
-        self, board: str, location: str = "", limit: str = "5", **kwargs
+        self,
+        board: str,
+        location: str = "",
+        limit: str | None = None,
+        full: str = "false",
+        **kwargs,
     ):
         super().__init__(**kwargs)
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", board):
             raise ValueError("Provide a valid Greenhouse board token.")
 
         self.board = board.lower()
-        location_filter = location.strip().casefold()
 
+        location_filter = location.strip().casefold()
         if location_filter in {"bulgaria", "българия"}:
             self.location_terms = ("bulgaria", "българия")
         else:
             self.location_terms = (location_filter,) if location_filter else ()
 
-        self.limit = int(limit)
-        if self.limit < 1:
+        full = full.strip().casefold()
+        if full not in {"true", "false"}:
+            raise ValueError("full must be true or false.")
+
+        self.full = full == "true"
+        self.snapshot_complete = False
+        if self.full and (self.location_terms or limit is not None):
+            raise ValueError("A full crawl cannot use a location filter or a limit.")
+
+        self.limit = None if self.full else int(limit if limit is not None else "5")
+        if self.limit is not None and self.limit < 1:
             raise ValueError("limit must be at least 1.")
 
         self.start_urls = [
@@ -78,7 +93,7 @@ class GreenhouseJobsSpider(scrapy.Spider):
             location_text = location.casefold()
 
             if self.location_terms and not any(
-                    term in location_text for term in self.location_terms
+                term in location_text for term in self.location_terms
             ):
                 continue
 
@@ -86,7 +101,10 @@ class GreenhouseJobsSpider(scrapy.Spider):
             title = entry.get("title") or ""
             url = entry.get("absolute_url") or ""
             description = clean_description(unescape(entry.get("content") or ""))
+
             if job_id is None or not title.strip() or not url or not description:
+                if self.full:
+                    raise CloseSpider(reason="invalid_greenhouse_job")
                 continue
 
             yield {
@@ -101,5 +119,7 @@ class GreenhouseJobsSpider(scrapy.Spider):
             }
 
             exported += 1
-            if exported >= self.limit:
+            if self.limit is not None and exported >= self.limit:
                 break
+
+        self.snapshot_complete = self.full
