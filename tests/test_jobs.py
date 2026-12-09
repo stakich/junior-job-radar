@@ -1,17 +1,16 @@
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+
 from app.db import Base, get_session
-from app.jobs import make_content_hash
+from app.jobs import MODEL_NAME, PROMPT_VERSION, make_content_hash
 from app.main import app
-from app.models import Job
+from app.models import Job, JobAnalysis
+
 
 def test_search_returns_one_page_and_counts_all_matches(tmp_path, monkeypatch):
     database_url = f"sqlite:///{tmp_path / 'jobs.db'}"
-    monkeypatch.setenv("DATABASE_URL", database_url)
-
     test_engine = create_engine(database_url)
-    Base.metadata.create_all(test_engine)
 
     def get_test_session():
         with Session(test_engine) as session:
@@ -26,6 +25,8 @@ def test_search_returns_one_page_and_counts_all_matches(tmp_path, monkeypatch):
     ]
 
     try:
+        Base.metadata.create_all(test_engine)
+
         with Session(test_engine) as session:
             for number, (title, description, active) in enumerate(examples, start=1):
                 session.add(
@@ -45,12 +46,22 @@ def test_search_returns_one_page_and_counts_all_matches(tmp_path, monkeypatch):
             session.commit()
 
         with TestClient(app) as client:
-            first = client.get("/api/v1/jobs", params={"q": "BACKEND", "page_size": 1})
+            first = client.get(
+                "/api/v1/jobs",
+                params={"q": "BACKEND", "page_size": 1},
+            )
             second = client.get(
                 "/api/v1/jobs",
                 params={"q": "BACKEND", "page_size": 1, "page": 2},
             )
-            no_match = client.get("/api/v1/jobs", params={"q": "no-matching-job"})
+            no_match = client.get(
+                "/api/v1/jobs",
+                params={"q": "no-matching-job"},
+            )
+            title_only = client.get(
+                "/api/v1/jobs",
+                params={"q": "BACKEND", "q_scope": "title", "page_size": 1},
+            )
 
         assert first.status_code == second.status_code == no_match.status_code == 200
 
@@ -64,20 +75,20 @@ def test_search_returns_one_page_and_counts_all_matches(tmp_path, monkeypatch):
         }
         assert no_match.json()["items"] == []
         assert no_match.json()["total"] == 0
+
+        assert title_only.status_code == 200
+        title_page = title_only.json()
+        assert title_page["total"] == 1
+        assert [job["title"] for job in title_page["items"]] == [
+            "Backend Developer Intern"
+        ]
     finally:
         test_engine.dispose()
 
+
 def test_job_detail_hides_analysis_after_description_changes(tmp_path, monkeypatch):
     database_url = f"sqlite:///{tmp_path / 'analysis.db'}"
-    monkeypatch.setenv("DATABASE_URL", database_url)
-
-    from app.db import Base, get_session
-    from app.jobs import MODEL_NAME, PROMPT_VERSION, make_content_hash
-    from app.main import app
-    from app.models import Job, JobAnalysis
-
     test_engine = create_engine(database_url)
-    Base.metadata.create_all(test_engine)
 
     def get_test_session():
         with Session(test_engine) as session:
@@ -86,6 +97,7 @@ def test_job_detail_hides_analysis_after_description_changes(tmp_path, monkeypat
     monkeypatch.setitem(app.dependency_overrides, get_session, get_test_session)
 
     try:
+        Base.metadata.create_all(test_engine)
         title = "Python Developer"
         location = "Plovdiv"
         description = "Internship."
@@ -138,6 +150,7 @@ def test_job_detail_hides_analysis_after_description_changes(tmp_path, monkeypat
             assert after.json()["analysis"] is None
     finally:
         test_engine.dispose()
+
 
 def test_city_filter_matches_aliases_and_preserves_other_cities(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'city-filter.db'}")
