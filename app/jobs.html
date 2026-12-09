@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Junior Job Radar</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5f8;
+      color: #17243b;
+      font: 1rem/1.5 "Instrument Sans", system-ui, sans-serif;
+    }
+    main { max-width: 52rem; margin: 3rem auto; padding: 0 1rem; }
+    h1 { margin: 0 0 1.25rem; font-size: clamp(2rem, 6vw, 3rem); }
+    form, nav { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+    label { display: grid; flex: 1 1 10rem; min-width: 0; gap: .3rem; font-weight: 600; }
+    input, select, button { font: inherit; padding: .65rem .85rem; border-radius: .5rem; }
+    input, select { width: 100%; border: 1px solid #8794a8; background: white; }
+    button { border: 1px solid #2047a7; background: #2047a7; color: white; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #results { display: grid; gap: .75rem; padding: 0; list-style: none; }
+    #results li {
+      position: relative;
+      padding: 1rem;
+      border: 1px solid #d5dce7;
+      border-radius: .75rem;
+      background: white;
+    }
+    h2 { margin: 0; font-size: 1.15rem; }
+    #results p { margin: .25rem 0 0; color: #46566e; }
+    #results h2 a { color: inherit; text-decoration: none; }
+    #results h2 a::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: .75rem;
+    }
+    #results li:hover h2 a,
+    #results h2 a:focus-visible { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Junior Job Radar</h1>
+    <form id="filters">
+      <label>Заглавие на позицията
+        <input name="q" maxlength="100" placeholder="Напр. Python">
+      </label>
+      <label>Град
+        <input name="city" maxlength="100" placeholder="Напр. София">
+      </label>
+      <label>Ниво
+        <select name="seniority">
+          <option value="">Всички нива</option>
+          <option value="intern">Стаж</option>
+          <option value="junior">Младши</option>
+        </select>
+      </label>
+      <label>Режим на работа
+        <select name="work_mode">
+          <option value="">Всички режими</option>
+          <option value="onsite">В офис</option>
+          <option value="hybrid">Хибридно</option>
+          <option value="remote">Дистанционно</option>
+        </select>
+      </label>
+      <button type="submit">Търси</button>
+    </form>
+
+    <p id="status" role="status"></p>
+    <ul id="results"></ul>
+    <nav aria-label="Страници с обяви">
+      <button id="previous" type="button" disabled>Предишна</button>
+      <button id="next" type="button" disabled>Следваща</button>
+    </nav>
+  </main>
+
+  <script>
+    const form = document.querySelector("#filters");
+    const status = document.querySelector("#status");
+    const results = document.querySelector("#results");
+    const previous = document.querySelector("#previous");
+    const next = document.querySelector("#next");
+    const submit = form.querySelector("button");
+    let page = 1;
+    let filters = new URLSearchParams();
+
+    function readFilters() {
+      const params = new URLSearchParams();
+
+      for (const [name, value] of new FormData(form)) {
+        const trimmed = value.trim();
+        if (trimmed) {
+          params.set(name, trimmed);
+        }
+      }
+
+      return params;
+    }
+
+    async function loadJobs(requestedPage) {
+      const params = new URLSearchParams(filters);
+      params.set("page", requestedPage);
+      params.set("page_size", 10);
+      params.set("q_scope", "title");
+
+      status.textContent = "Зареждане…";
+      results.replaceChildren();
+      submit.disabled = true;
+      previous.disabled = true;
+      next.disabled = true;
+
+      try {
+        const response = await fetch(`/api/v1/jobs?${params}`);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+        page = data.page;
+
+        for (const job of data.items) {
+          const item = document.createElement("li");
+          const title = document.createElement("h2");
+          const location = document.createElement("p");
+
+          title.textContent = job.title;
+          let originalUrl;
+
+          try {
+            originalUrl = new URL(job.url);
+          } catch {
+            // Keep the title visible if the source URL is invalid.
+          }
+
+          if (originalUrl && ["https:", "http:"].includes(originalUrl.protocol)) {
+            const link = document.createElement("a");
+            link.href = originalUrl.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = job.title;
+            title.replaceChildren(link);
+          }
+
+          location.textContent = [job.company, job.city || job.location_raw]
+            .filter(Boolean)
+            .join(" · ");
+
+          item.append(title, location);
+          results.append(item);
+        }
+
+        const pageUrl = new URL(window.location.href);
+        pageUrl.search = filters.toString();
+
+        if (page > 1) {
+          pageUrl.searchParams.set("page", String(page));
+        }
+
+        history.replaceState(null, "", pageUrl);
+
+        status.textContent = data.total
+          ? `Намерени обяви: ${data.total} · Страница ${page}`
+          : "Няма обяви по тези критерии.";
+
+        previous.disabled = page <= 1;
+        next.disabled = page * data.page_size >= data.total;
+      } catch (error) {
+        console.error("Could not load jobs", error);
+        status.textContent = "Обявите не се заредиха. Натисни „Търси“, за да опиташ отново.";
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (submit.disabled) {
+        return;
+      }
+
+      filters = readFilters();
+      loadJobs(1);
+    });
+
+    previous.addEventListener("click", () => loadJobs(page - 1));
+    next.addEventListener("click", () => loadJobs(page + 1));
+
+    const initialParams = new URLSearchParams(window.location.search);
+    for (const name of ["q", "city", "seniority", "work_mode"]) {
+      const control = form.elements.namedItem(name);
+      control.value = (initialParams.get(name) || "").slice(0, 100);
+    }
+
+    filters = readFilters();
+
+    const initialPage = Number(initialParams.get("page"));
+    loadJobs(Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : 1);
+  </script>
+</body>
+</html>

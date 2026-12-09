@@ -1,17 +1,19 @@
-from typing import Annotated
-
 from datetime import datetime
-from fastapi import APIRouter, Depends, Query, HTTPException, Path
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-
 from app.db import get_session
-from app.models import Job, JobAnalysis
 from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority, WorkMode
 from app.locations import CITY_NAMES
+from app.models import Job, JobAnalysis
+
+
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+
 
 class JobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -38,15 +40,13 @@ def list_jobs(
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     q: Annotated[str | None, Query(max_length=100)] = None,
     city: Annotated[str | None, Query(max_length=100)] = None,
+    q_scope: Annotated[Literal["all", "title"], Query()] = "all",
     seniority: Annotated[Seniority | None, Query()] = None,
     work_mode: Annotated[WorkMode | None, Query()] = None,
-
 ) -> JobPage:
-
     filters = [Job.is_active.is_(True)]
-    search_term = q.strip() if q else ""
-
-    city_name = city.strip() if city else ""
+    search_term = (q or "").strip()
+    city_name = (city or "").strip()
 
     if city_name:
         search_city = CITY_NAMES.get(city_name.casefold(), city_name)
@@ -60,23 +60,28 @@ def list_jobs(
             JobAnalysis.prompt_version == PROMPT_VERSION,
         ]
 
-        if seniority is not None:
+        if seniority in ("intern", "junior"):
+            analysis_filters.append(JobAnalysis.seniority.in_((seniority, "both")))
+        elif seniority is not None:
             analysis_filters.append(JobAnalysis.seniority == seniority)
 
         if work_mode is not None:
             analysis_filters.append(JobAnalysis.work_mode == work_mode)
 
-        filters.append(
-            select(JobAnalysis.id).where(*analysis_filters).exists()
-        )
+        filters.append(select(JobAnalysis.id).where(*analysis_filters).exists())
 
     if search_term:
-        filters.append(
-            or_(
-                Job.title.icontains(search_term, autoescape=True),
-                Job.description_text.icontains(search_term, autoescape=True),
+        title_match = Job.title.icontains(search_term, autoescape=True)
+
+        if q_scope == "title":
+            filters.append(title_match)
+        else:
+            filters.append(
+                or_(
+                    title_match,
+                    Job.description_text.icontains(search_term, autoescape=True),
+                )
             )
-        )
 
     total = session.scalar(
         select(func.count()).select_from(Job).where(*filters)
@@ -98,6 +103,7 @@ def list_jobs(
         total=total,
     )
 
+
 class JobAnalysisResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -106,6 +112,7 @@ class JobAnalysisResponse(BaseModel):
     analyzed_at: datetime
     work_mode: WorkMode | None
     work_mode_evidence: str | None
+
 
 class JobDetailResponse(JobResponse):
     description_text: str
@@ -140,4 +147,3 @@ def get_job(
         result.analysis = JobAnalysisResponse.model_validate(analysis)
 
     return result
-
