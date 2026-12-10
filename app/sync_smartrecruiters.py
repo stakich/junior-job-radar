@@ -5,6 +5,7 @@ from httpx import Client
 from sqlalchemy.orm import Session
 
 from app.board_sync import lock_board, save_board_snapshot
+from app.it_roles import is_it_title
 from app.crawler.job_posting import clean_description
 from app.db import engine
 from app.import_jobs import CrawledJob
@@ -95,16 +96,16 @@ def sync_company(company: str, *, dry_run: bool) -> None:
     with Client(base_url=API_BASE, timeout=20) as client:
         if dry_run:
             jobs = fetch_jobs(client, company)
-            print(f"Board: {SOURCE}/{company}, would save: {len(jobs)}")
+            print(f"Board: {SOURCE}/{company}, would save: {sum(is_it_title(job.title) is not False for job in jobs)}")
             return
 
         with Session(engine) as session, session.begin():
             board = company.casefold()
             lock_board(session, SOURCE, board)
             jobs = fetch_jobs(client, company)
-            deactivated = save_board_snapshot(session, SOURCE, board, jobs)
+            saved, deactivated = save_board_snapshot(session, SOURCE, board, jobs)
 
-    print(f"Board: {SOURCE}/{company}, saved: {len(jobs)}, deactivated: {deactivated}")
+    print(f"Board: {SOURCE}/{company}, saved: {saved}, deactivated: {deactivated}")
 
 
 if __name__ == "__main__":

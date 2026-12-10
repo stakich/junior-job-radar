@@ -3,6 +3,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.import_jobs import CrawledJob, save_job
+from app.it_roles import is_it_title
 from app.models import BoardSync, Job
 
 
@@ -17,7 +18,10 @@ def lock_board(session: Session, source: str, board: str) -> None:
 
 def save_board_snapshot(
     session: Session, source: str, board: str, jobs: list[CrawledJob]
-) -> int:
+) -> tuple[int, int]:
+    """Save the IT jobs of one board snapshot; return (saved, deactivated)."""
+    # A job whose title marks it as non-IT is left out, so an existing one is deactivated below.
+    jobs = [job for job in jobs if is_it_title(job.title) is not False]
     for job in jobs:
         save_job(session, job)
 
@@ -42,4 +46,4 @@ def save_board_snapshot(
         index_elements=[BoardSync.source, BoardSync.board],
         set_={"last_success_at": success.excluded.last_success_at},
     ))
-    return len(deactivated_ids)
+    return len(jobs), len(deactivated_ids)

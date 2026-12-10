@@ -10,6 +10,7 @@ from app.db import engine
 from app.import_jobs import CrawledJob
 from app.locations import CITY_NAMES
 from app.board_sync import lock_board, save_board_snapshot
+from app.it_roles import is_it_title
 
 
 def crawl_board(board: str, feed_path: Path) -> list[CrawledJob]:
@@ -61,16 +62,16 @@ def sync_board(board: str, *, dry_run: bool) -> None:
             ]
 
             if dry_run:
-                print(f"Board: {board}, seen: {len(jobs)}, would save: {len(bulgarian_jobs)}")
+                print(f"Board: {board}, seen: {len(jobs)}, would save: {sum(is_it_title(job.title) is not False for job in bulgarian_jobs)}")
                 return
 
-            deactivated = save_board_snapshot(
+            saved, deactivated = save_board_snapshot(
                 session, "greenhouse", board, bulgarian_jobs
             )
 
     print(
         f"Board: {board}, seen: {len(jobs)}, "
-        f"saved: {len(bulgarian_jobs)}, deactivated: {deactivated}"
+        f"saved: {saved}, deactivated: {deactivated}"
     )
 
 
