@@ -182,7 +182,7 @@ python -m app.sync_greenhouse conga --dry-run
 python -u -m app.refresh_jobs conga insurify smartrecruiters:BoschGroup --limit 10
 ```
 
-A refresh prints one `Board: ...` summary per board and one `Selected ..., saved ..., failed ...` summary for enrichment. A job is eligible when its original location mentions `Bulgaria` or `България` or resolves to a known Bulgarian city, so `Sofia - Hybrid` is kept. Each successful full sync compares existing records against the eligible jobs in the board's verified export, then marks missing listings from that board inactive in the same transaction. A job that moves abroad is deactivated and is reactivated if it returns. Empty, incomplete, or duplicate exports fail validation.
+A refresh prints one `Board: ...` summary per board and one `Selected ..., saved ..., failed ...` summary for enrichment. A job is eligible when its original location mentions `Bulgaria` or `България` or resolves to a known Bulgarian city, so `Sofia - Hybrid` is kept. Each successful full sync compares existing records against the eligible jobs in the board's verified export, then marks missing listings from that board inactive in the same transaction. A job that moves abroad is deactivated and is reactivated if it returns. A job whose title marks it as outside IT, such as sales, HR or payroll, is left out in the same way; mixed or unclear titles are kept. The rules are in `app/it_roles.py`. Empty, incomplete, or duplicate exports fail validation.
 
 Every board is attempted even when an earlier one fails. Enrichment runs when at least one board succeeds. The command exits with a non-zero code and names each failed board. `--limit` must be between 1 and 100.
 

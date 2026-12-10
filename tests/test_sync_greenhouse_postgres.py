@@ -118,3 +118,39 @@ def test_sync_reconciles_eligible_jobs_only_from_its_board(monkeypatch):
                 BoardSync.board == board,
             ))
         engine.dispose()
+
+def test_sync_leaves_out_and_deactivates_non_it_jobs(monkeypatch):
+    database_url = os.environ.get("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set TEST_DATABASE_URL to run the PostgreSQL integration test")
+
+    engine = create_engine(database_url)
+    monkeypatch.setattr(sync, "engine", engine)
+    board = f"sync-test-{uuid4().hex}"
+    developer, retitled, sales = [make_job(board, job_id) for job_id in (1, 2, 3)]
+    sales.title = "Sales Representative"
+    test_jobs = (Job.source_key == "greenhouse", Job.source_job_key.startswith(f"{board}:"))
+
+    snapshots = iter([
+        [developer, retitled, sales],
+        [developer, retitled.model_copy(update={"title": "HR Associate"})],
+    ])
+    monkeypatch.setattr(sync, "crawl_board", lambda board, feed_path: next(snapshots))
+
+    try:
+        # Run 1: the sales job is never saved.
+        sync.sync_board(board, dry_run=False)
+        # Run 2: a saved job retitled as HR is deactivated, not deleted.
+        sync.sync_board(board, dry_run=False)
+
+        with Session(engine) as session:
+            rows = session.execute(select(Job.source_job_key, Job.is_active).where(*test_jobs))
+            assert dict(rows.all()) == {
+                developer.source_job_key: True,
+                retitled.source_job_key: False,
+            }
+    finally:
+        with Session(engine) as session, session.begin():
+            session.execute(delete(Job).where(*test_jobs))
+            session.execute(delete(BoardSync).where(BoardSync.board == board))
+        engine.dispose()
