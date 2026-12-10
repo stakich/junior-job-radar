@@ -10,6 +10,7 @@ import app.enrichment as enrichment
 from app.db import Base
 from app.jobs import make_content_hash
 from app.models import Job, JobAnalysis, JobAnalysisFailure
+from app.status import get_status
 
 
 @pytest.fixture
@@ -85,7 +86,6 @@ def test_batch_skips_exhausted_job_and_retries_changed_content(
 
     monkeypatch.setattr(batch, "analyze_seniority", fake_analyze)
 
-    # Всяко извикване е отделно изпълнение на batch логиката.
     for expected_count in range(1, batch.MAX_FAILURES + 1):
         assert batch.enrich_pending(limit=1) == 0
 
@@ -97,8 +97,13 @@ def test_batch_skips_exhausted_job_and_retries_changed_content(
                 )
             ).one()
             assert count == expected_count
+            assert get_status(session)["analysis"] == {
+                "analyzed": 0,
+                "pending": 2 if expected_count < batch.MAX_FAILURES else 1,
+                "retry_pending": int(expected_count < batch.MAX_FAILURES),
+                "exhausted": int(expected_count == batch.MAX_FAILURES),
+            }
 
-    # №15 е изчерпала опитите. Единственото място трябва да отиде при №16.
     assert batch.enrich_pending(limit=1) == 1
 
     with Session(batch_database) as session:
@@ -110,7 +115,6 @@ def test_batch_skips_exhausted_job_and_retries_changed_content(
         updated_hash = job.content_hash
         session.commit()
 
-    # Новият текст дава на №15 нова възможност.
     assert batch.enrich_pending(limit=1) == 1
 
     with Session(batch_database) as session:
@@ -118,6 +122,11 @@ def test_batch_skips_exhausted_job_and_retries_changed_content(
             select(JobAnalysis.content_hash).where(JobAnalysis.job_id == 15)
         ).one()
         assert saved_hash == updated_hash
+        assert get_status(session)["analysis"] == {
+            "analyzed": 2,
+            "pending": 0,
+            "retry_pending": 0,
+            "exhausted": 0,
+        }
 
-    # И двете обяви вече имат актуален анализ.
     assert batch.enrich_pending(limit=1) == 0
