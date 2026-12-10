@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
@@ -26,8 +26,14 @@ class JobResponse(BaseModel):
     url: str
 
 
+class JobListItem(JobResponse):
+    # Null while the job has no analysis for the current content, model and prompt.
+    seniority: str | None = None
+    work_mode: str | None = None
+
+
 class JobPage(BaseModel):
-    items: list[JobResponse]
+    items: list[JobListItem]
     page: int
     page_size: int
     total: int
@@ -68,7 +74,8 @@ def list_jobs(
         if work_mode is not None:
             analysis_filters.append(JobAnalysis.work_mode == work_mode)
 
-        filters.append(select(JobAnalysis.id).where(*analysis_filters).exists())
+        # correlate(Job): the list query also joins JobAnalysis, which must not leak into this subquery.
+        filters.append(select(JobAnalysis.id).where(*analysis_filters).correlate(Job).exists())
 
     if search_term:
         title_match = Job.title.icontains(search_term, autoescape=True)
@@ -87,17 +94,31 @@ def list_jobs(
         select(func.count()).select_from(Job).where(*filters)
     ) or 0
 
+    current_analysis = and_(
+        JobAnalysis.job_id == Job.id,
+        JobAnalysis.content_hash == Job.content_hash,
+        JobAnalysis.model_version == MODEL_NAME,
+        JobAnalysis.prompt_version == PROMPT_VERSION,
+    )
     statement = (
-        select(Job)
+        select(Job, JobAnalysis.seniority, JobAnalysis.work_mode)
+        .outerjoin(JobAnalysis, current_analysis)
         .where(*filters)
         .order_by(Job.first_seen_at.desc(), Job.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
-    jobs = session.scalars(statement).all()
+    rows = session.execute(statement).all()
 
     return JobPage(
-        items=[JobResponse.model_validate(job) for job in jobs],
+        items=[
+            JobListItem(
+                **JobResponse.model_validate(job).model_dump(),
+                seniority=job_seniority,
+                work_mode=job_work_mode,
+            )
+            for job, job_seniority, job_work_mode in rows
+        ],
         page=page,
         page_size=page_size,
         total=total,

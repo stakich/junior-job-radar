@@ -17,7 +17,8 @@
     form, nav { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
     label { display: grid; flex: 1 1 10rem; min-width: 0; gap: .3rem; font-weight: 600; }
     input, select, button { font: inherit; padding: .65rem .85rem; border-radius: .5rem; }
-    input, select { width: 100%; border: 1px solid #8794a8; background: white; }
+    /* min-width: 0 lets fields shrink below their natural width on narrow screens. */
+    input, select { width: 100%; min-width: 0; border: 1px solid #8794a8; background: white; }
     button { border: 1px solid #2047a7; background: #2047a7; color: white; cursor: pointer; }
     button:disabled { opacity: .5; cursor: default; }
     #results { display: grid; gap: .75rem; padding: 0; list-style: none; }
@@ -32,6 +33,16 @@
     #results .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .75rem; }
     #results a { color: #2047a7; }
     #results a:focus-visible { outline: 2px solid #2047a7; outline-offset: 3px; }
+    .tags { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+    .tag { padding: .1rem .55rem; border-radius: .35rem; font-size: .875rem; font-weight: 600; }
+    .tag.level { background: #e1e8fa; color: #1a3a8a; }
+    .tag.mode { background: #e3f1ea; color: #1b5a3a; }
+    .tag.pending { padding-left: 0; color: #5b6880; font-weight: 400; }
+    @media (max-width: 40rem) {
+      main { margin-top: 1.5rem; }
+      label { flex-basis: 100%; }
+      #filters button { width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -78,6 +89,40 @@
     const results = document.querySelector("#results");
     const previous = document.querySelector("#previous");
     const next = document.querySelector("#next");
+    const seniorityLabels = new Map([
+      ["intern", "Стаж"],
+      ["junior", "Младши"],
+      ["mid", "Средно ниво"],
+      ["senior", "Старши"],
+      ["both", "Стаж или младши"],
+      ["other", "Друго ниво"],
+    ]);
+    const workModeLabels = new Map([
+      ["onsite", "В офис"],
+      ["hybrid", "Хибридно"],
+      ["remote", "Дистанционно"],
+    ]);
+
+    function jobTags(job) {
+      const tags = document.createElement("div");
+      tags.className = "tags";
+      const add = (text, kind) => {
+        const tag = document.createElement("span");
+        tag.className = `tag ${kind}`;
+        tag.textContent = text;
+        tags.append(tag);
+      };
+
+      // A null seniority means there is no analysis for the current job text yet.
+      if (job.seniority === null) {
+        add("Още няма AI анализ", "pending");
+      } else {
+        if (seniorityLabels.has(job.seniority)) add(seniorityLabels.get(job.seniority), "level");
+        if (workModeLabels.has(job.work_mode)) add(workModeLabels.get(job.work_mode), "mode");
+        if (!seniorityLabels.has(job.seniority)) add("Нивото не е посочено", "pending");
+      }
+      return tags;
+    }
     const submit = form.querySelector("button");
     let page = 1;
     let filters = new URLSearchParams();
@@ -158,7 +203,7 @@
             .filter(Boolean)
             .join(" · ");
 
-          item.append(title, location, actions);
+          item.append(title, location, jobTags(job), actions);
           results.append(item);
         }
 
