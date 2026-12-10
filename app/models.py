@@ -66,6 +66,8 @@ class JobAnalysisFailure(Base):
     model_version: Mapped[str] = mapped_column(String(100), primary_key=True)
     prompt_version: Mapped[str] = mapped_column(String(50), primary_key=True)
     failure_count: Mapped[int] = mapped_column()
+    # Set only by an Ollama timeout; the job is skipped until then.
+    retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 class BoardSync(Base):
     __tablename__ = "board_sync"
