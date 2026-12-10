@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from typing import Literal
 
+from app.locations import CITY_NAMES
 from app.db import engine
 from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority
 from app.models import Job, JobAnalysis
@@ -35,6 +36,13 @@ class SeniorityAnalysis(BaseModel):
 
 class InvalidEvidenceError(ValueError):
     """The model returned evidence that does not occur in the job text."""
+
+def is_location_only(quote: str) -> bool:
+    place = re.sub(
+        r"^(?:location|местоположение)\s*:\s*", "", quote.casefold().strip()
+    ).rstrip(" .")
+    parts = [part.strip() for part in place.split(",")]
+    return all(part in CITY_NAMES or part in {"bulgaria", "българия"} for part in parts)
 
 def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
     response = client.chat(
@@ -117,12 +125,18 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
             result.evidence = None
 
     mode_evidence = result.work_mode_evidence
+
     if result.work_mode == "unknown":
         result.work_mode_evidence = None
     elif not mode_evidence or (
             mode_evidence not in title and mode_evidence not in description
     ):
-        raise InvalidEvidenceError("Work mode evidence must be an exact quote from the job.")
+        raise InvalidEvidenceError(
+            f"Work mode {result.work_mode!r}: quote absent from job: {mode_evidence!r}"
+        )
+    elif is_location_only(mode_evidence):
+        result.work_mode = "unknown"
+        result.work_mode_evidence = None
 
     return result
 
