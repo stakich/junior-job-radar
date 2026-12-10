@@ -100,6 +100,16 @@ def analysis_state_expressions():
 
 def enrich_pending(limit: int) -> int:
     current_analysis, failure_count, deferred = analysis_state_expressions()
+    last_timeout = (
+        select(JobAnalysisFailure.retry_after)
+        .where(
+            JobAnalysisFailure.job_id == Job.id,
+            JobAnalysisFailure.content_hash == Job.content_hash,
+            JobAnalysisFailure.model_version == MODEL_NAME,
+            JobAnalysisFailure.prompt_version == PROMPT_VERSION,
+        )
+        .scalar_subquery()
+    )
     statement = (
         select(Job.id, Job.content_hash, Job.title, Job.description_text)
         .where(
@@ -108,7 +118,8 @@ def enrich_pending(limit: int) -> int:
             failure_count < MAX_FAILURES,
             ~deferred,
         )
-        .order_by(Job.id)
+        # Jobs that timed out go last, so two slow jobs cannot stop every batch.
+        .order_by(last_timeout.asc().nulls_first(), Job.id)
         .limit(limit)
     )
 
