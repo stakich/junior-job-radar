@@ -66,3 +66,10 @@ class JobAnalysisFailure(Base):
     model_version: Mapped[str] = mapped_column(String(100), primary_key=True)
     prompt_version: Mapped[str] = mapped_column(String(50), primary_key=True)
     failure_count: Mapped[int] = mapped_column()
+
+class BoardSync(Base):
+    __tablename__ = "board_sync"
+
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    board: Mapped[str] = mapped_column(Text, primary_key=True)
+    last_success_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

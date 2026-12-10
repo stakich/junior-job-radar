@@ -3,13 +3,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from scrapy.crawler import CrawlerProcess
-from sqlalchemy import text, update
 from sqlalchemy.orm import Session
 
 from app.crawler.greenhouse_spider import GreenhouseJobsSpider
 from app.db import engine
-from app.import_jobs import CrawledJob, save_job
-from app.models import Job
+from app.import_jobs import CrawledJob
+from app.locations import CITY_NAMES
+from app.board_sync import lock_board, save_board_snapshot
 
 
 def crawl_board(board: str, feed_path: Path) -> list[CrawledJob]:
@@ -22,10 +22,10 @@ def crawl_board(board: str, feed_path: Path) -> list[CrawledJob]:
 
     stats = crawler.stats.get_stats()
     if (
-        crawler.spider is None
-        or not crawler.spider.snapshot_complete
-        or stats.get("finish_reason") != "finished"
-        or stats.get("feedexport/success_count/FileFeedStorage", 0) != 1
+            crawler.spider is None
+            or not crawler.spider.snapshot_complete
+            or stats.get("finish_reason") != "finished"
+            or stats.get("feedexport/success_count/FileFeedStorage", 0) != 1
     ):
         raise RuntimeError("The Greenhouse crawl or export did not complete successfully.")
 
@@ -43,54 +43,34 @@ def crawl_board(board: str, feed_path: Path) -> list[CrawledJob]:
 
 def sync_board(board: str, *, dry_run: bool) -> None:
     board = board.lower()
-    prefix = f"{board}:"
 
     with TemporaryDirectory() as directory:
         feed_path = Path(directory).resolve() / "jobs.jsonl"
 
         with Session(engine) as session, session.begin():
             if not dry_run:
-                acquired = session.execute(
-                    text("SELECT pg_try_advisory_xact_lock(hashtext(:lock_key))"),
-                    {"lock_key": f"greenhouse-sync:{board}"},
-                ).scalar_one()
-                if not acquired:
-                    raise RuntimeError(f"A sync for {board!r} is already running.")
+                lock_board(session, "greenhouse", board)
 
             jobs = crawl_board(board, feed_path)
-            seen_keys = {job.source_job_key for job in jobs}
             bulgarian_jobs = [
                 job for job in jobs
-                if any(
+                if job.city in CITY_NAMES.values() or any(
                     term in job.location_raw.casefold()
                     for term in ("bulgaria", "българия")
                 )
             ]
 
-            missing_jobs = (
-                update(Job)
-                .where(
-                    Job.source_key == "greenhouse",
-                    Job.source_job_key.startswith(prefix, autoescape=True),
-                    Job.source_job_key.not_in(seen_keys),
-                    Job.is_active.is_(True),
-                )
-                .values(is_active=False)
-                .returning(Job.id)
-            )
-
             if dry_run:
                 print(f"Board: {board}, seen: {len(jobs)}, would save: {len(bulgarian_jobs)}")
                 return
 
-            for job in bulgarian_jobs:
-                save_job(session, job)
-
-            deactivated_ids = session.scalars(missing_jobs).all()
+            deactivated = save_board_snapshot(
+                session, "greenhouse", board, bulgarian_jobs
+            )
 
     print(
         f"Board: {board}, seen: {len(jobs)}, "
-        f"saved: {len(bulgarian_jobs)}, deactivated: {len(deactivated_ids)}"
+        f"saved: {len(bulgarian_jobs)}, deactivated: {deactivated}"
     )
 
 
