@@ -1,4 +1,8 @@
-"""Print the current analysis backlog and last successful refresh per board."""
+"""Print the current analysis backlog and last successful refresh per board.
+
+"deferred" is a subset of "pending": jobs still waiting for analysis whose last
+attempt hit an Ollama timeout and whose retry_after has not passed yet.
+"""
 
 import json
 
@@ -12,7 +16,7 @@ from app.models import BoardSync, Job
 
 
 def get_status(session: Session) -> dict:
-    current_analysis, failure_count = analysis_state_expressions()
+    current_analysis, failure_count, deferred = analysis_state_expressions()
     retryable = failure_count < MAX_FAILURES
     counts = session.execute(
         select(
@@ -21,6 +25,7 @@ def get_status(session: Session) -> dict:
             func.count().filter(
                 ~current_analysis, retryable, failure_count > 0
             ).label("retry_pending"),
+            func.count().filter(~current_analysis, retryable, deferred).label("deferred"),
             func.count().filter(
                 ~current_analysis, failure_count >= MAX_FAILURES
             ).label("exhausted"),
