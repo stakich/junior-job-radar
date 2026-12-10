@@ -17,3 +17,11 @@ def jobs_page() -> FileResponse:
         Path(__file__).with_name("jobs.html"),
         media_type="text/html",
     )
+
+
+@app.get("/jobs/{job_id:int}", include_in_schema=False)
+def job_detail_page() -> FileResponse:
+    return FileResponse(
+        Path(__file__).with_name("job_detail.html"),
+        media_type="text/html",
+    )
