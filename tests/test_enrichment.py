@@ -123,3 +123,34 @@ def test_mid_and_senior_require_explicit_level_evidence(
 
     assert result.seniority == expected
     assert result.evidence == (quote if expected != "unknown" else None)
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("Sofia, Bulgaria", "unknown"),
+        ("Местоположение: София.", "unknown"),
+        ("Пловдив", "unknown"),
+        ("в офиса в София", "onsite"),
+    ],
+)
+def test_onsite_requires_more_than_a_location(monkeypatch, quote, expected):
+    mock_model_reply(monkeypatch, {
+        "seniority": "intern", "evidence": "Intern",
+        "work_mode": "onsite", "work_mode_evidence": quote,
+    })
+
+    result = enrichment.analyze_seniority("QA Intern", quote)
+
+    assert result.seniority == "intern"
+    assert result.work_mode == expected
+    assert result.work_mode_evidence == (quote if expected == "onsite" else None)
+
+
+def test_translated_work_mode_quote_is_rejected(monkeypatch):
+    mock_model_reply(monkeypatch, {
+        "seniority": "unknown", "evidence": None,
+        "work_mode": "onsite", "work_mode_evidence": "in the office",
+    })
+
+    with pytest.raises(enrichment.InvalidEvidenceError, match="in the office"):
+        enrichment.analyze_seniority("Разработчик", "Работата е в офиса.")
