@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from app import enrichment
 
 
+
 def mock_model_reply(monkeypatch, payload):
     response = SimpleNamespace(
         message=SimpleNamespace(content=json.dumps(payload))
@@ -64,3 +65,61 @@ def test_accepts_bulgarian_junior_evidence(monkeypatch):
 
     assert result.seniority == "junior"
     assert result.evidence == title
+
+@pytest.mark.parametrize(
+    ("title", "level", "evidence"),
+    [
+        ("Senior Machine Learning Engineer", "senior", "Senior"),
+        ("Mid-level Python Developer", "mid", "Mid-level"),
+        ("Старши разработчик", "senior", "Старши"),
+        ("Mid-Market Account Executive", "unknown", None),
+        ("Mid or Senior Python Engineer", "unknown", None),
+    ],
+)
+def test_uses_explicit_title_level_when_model_returns_unknown(
+    monkeypatch, title, level, evidence
+):
+    mock_model_reply(
+        monkeypatch,
+        {
+            "seniority": "unknown",
+            "evidence": None,
+            "work_mode": "hybrid",
+            "work_mode_evidence": "Hybrid office",
+        },
+    )
+
+    result = enrichment.analyze_seniority(title, "Hybrid office")
+
+    assert result.seniority == level
+    assert result.evidence == evidence
+    assert result.work_mode == "hybrid"
+    assert result.work_mode_evidence == "Hybrid office"
+
+
+@pytest.mark.parametrize(
+    ("level", "quote", "expected"),
+    [
+        ("mid", "разработчик на средно ниво", "mid"),
+        ("senior", "a senior-level role", "senior"),
+        ("mid", "requires 4 years of experience", "unknown"),
+        ("senior", "requires 4 years of experience", "unknown"),
+    ],
+)
+def test_mid_and_senior_require_explicit_level_evidence(
+    monkeypatch, level, quote, expected
+):
+    mock_model_reply(
+        monkeypatch,
+        {
+            "seniority": level,
+            "evidence": quote,
+            "work_mode": "unknown",
+            "work_mode_evidence": None,
+        },
+    )
+
+    result = enrichment.analyze_seniority("Python Developer", quote)
+
+    assert result.seniority == expected
+    assert result.evidence == (quote if expected != "unknown" else None)
