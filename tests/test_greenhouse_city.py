@@ -13,6 +13,7 @@ from app.crawler.greenhouse_spider import GreenhouseJobsSpider, resolve_city
         ("Plovdiv, Bulgaria", "Plovdiv"),
         (" Пловдив, България ", "Plovdiv"),
         ("Sofia", "Sofia"),
+        ("Sofia - Hybrid", "Sofia"),
         ("Remote, Bulgaria", None),
         ("Sofia / Plovdiv", None),
         ("", None),
