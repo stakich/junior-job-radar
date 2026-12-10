@@ -243,3 +243,22 @@ def test_two_timeouts_in_a_row_abort_and_keep_earlier_analysis(batch_database, m
         assert get_status(session)["analysis"]["deferred"] == 2
     for job_id in (16, 17):
         assert failure_row(batch_database, job_id).failure_count == 0
+
+
+def test_jobs_that_keep_timing_out_do_not_block_later_jobs(batch_database, monkeypatch):
+    add_jobs(batch_database, 3, 4, 5, 6)
+    fake_ollama(monkeypatch, {"Junior role 3.", "Junior role 4."})
+
+    # Run 1: jobs 3 and 4 time out in a row, so the batch stops.
+    with pytest.raises(ReadTimeout):
+        batch.enrich_pending(limit=2)
+
+    # The 15-minute delay expires, but jobs 3 and 4 still time out.
+    batch_database.execute(
+        update(JobAnalysisFailure).values(retry_after=text("now() - interval '1 second'"))
+    )
+
+    # Run 2: jobs that never timed out go first, so 5 and 6 are analyzed.
+    assert batch.enrich_pending(limit=2) == 2
+    with Session(batch_database) as session:
+        assert sorted(session.scalars(select(JobAnalysis.job_id))) == [5, 6]
