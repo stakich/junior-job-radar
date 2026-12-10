@@ -134,6 +134,11 @@ def test_job_detail_hides_analysis_after_description_changes(tmp_path, monkeypat
             before = client.get(f"/api/v1/jobs/{job_id}")
             assert before.status_code == 200
             assert before.json()["analysis"]["seniority"] == "intern"
+            listed = client.get("/api/v1/jobs").json()["items"]
+            assert [(item["seniority"], item["work_mode"]) for item in listed] == [("intern", None)]
+            filtered = client.get("/api/v1/jobs?seniority=intern")
+            assert filtered.status_code == 200
+            assert filtered.json()["total"] == 1
 
             with Session(test_engine) as session:
                 job = session.get(Job, job_id)
@@ -148,6 +153,8 @@ def test_job_detail_hides_analysis_after_description_changes(tmp_path, monkeypat
             assert after.status_code == 200
             assert after.json()["description_text"] == "Junior Python developer."
             assert after.json()["analysis"] is None
+            listed = client.get("/api/v1/jobs").json()["items"]
+            assert [(item["seniority"], item["work_mode"]) for item in listed] == [(None, None)]
     finally:
         test_engine.dispose()
 
