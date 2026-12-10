@@ -15,6 +15,17 @@ from app.models import Job, JobAnalysis
 
 client = Client(timeout=120)
 
+LEVEL_MARKERS: dict[Seniority, re.Pattern[str]] = {
+    "junior": re.compile(
+        r"\b(?:junior|entry[- ]level|младш(?:и|а|ият|ата|ите))\b",
+        re.IGNORECASE,
+    ),
+    "mid": re.compile(
+        r"\b(?:mid[- ]level|middle[- ]level|mid(?![- ]market\b|-\w)|intermediate|средно ниво)\b",
+        re.IGNORECASE,
+    ),
+    "senior": re.compile(r"\b(?:senior|старш(?:и|а|ият|ата|ите))\b", re.IGNORECASE),
+}
 
 class SeniorityAnalysis(BaseModel):
     seniority: Seniority
@@ -40,7 +51,10 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
                     "- intern: the role is an internship or an intern position.\n"
                     "- junior: the role is explicitly junior or entry-level.\n"
                     "- both: the role explicitly accepts both intern and junior candidates.\n"
-                    "- other: the role states another level, such as mid-level or senior.\n"
+                    "- mid: the role is explicitly mid-level or intermediate.\n"
+                    "- senior: the role is explicitly senior, for example 'Senior Python Engineer' "
+                    "or 'Старши Python разработчик'.\n"
+                    "- other: the role states a different level, such as lead or principal.\n"
                     "- unknown: the title and description give no clear indication of level.\n"
                     "For a known level, return a short exact quote from the title "
                     "or description. For unknown, return null evidence.\n"
@@ -49,6 +63,7 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
                     "Apply the same rules to Bulgarian job ads. "
                     "'Младши Python разработчик' indicates junior. "
                     "'Python стажант' indicates intern. "
+                    "'Разработчик на средно ниво' indicates mid. "
                     "Classify the advertised role itself. For example, 'ще обучаваш стажанти' "
                     "describes a responsibility and does not establish an internship.\n"
                     "Quote the original wording, without translating it.\n"
@@ -78,19 +93,28 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
 
     result = SeniorityAnalysis.model_validate_json(response.message.content or "")
 
+    job_title = title.lstrip()
+    for level in ("mid", "senior"):
+        marker = LEVEL_MARKERS[level].match(job_title)
+        if marker and re.match(
+                r"\s+(?!(?:and|or|to|и|или|до)\b|(?:living|care)\b)\w",
+                job_title[marker.end():],
+                re.IGNORECASE,
+        ):
+            result.seniority = level
+            result.evidence = marker.group()
+            break
+
     evidence = result.evidence
     if result.seniority == "unknown":
         result.evidence = None
     elif not evidence or (evidence not in title and evidence not in description):
         raise InvalidEvidenceError("Evidence must be an exact quote from the title or description.")
-
-    elif result.seniority == "junior" and not re.search(
-            r"\b(?:junior|entry[- ]level|младш(?:и|а|ият|ата|ите))\b",
-            evidence,
-            flags=re.IGNORECASE,
-    ):
-        result.seniority = "unknown"
-        result.evidence = None
+    else:
+        marker = LEVEL_MARKERS.get(result.seniority)
+        if marker and not marker.search(evidence):
+            result.seniority = "unknown"
+            result.evidence = None
 
     mode_evidence = result.work_mode_evidence
     if result.work_mode == "unknown":
