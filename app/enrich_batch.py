@@ -1,7 +1,7 @@
 import argparse
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -37,7 +37,7 @@ def record_failure(job_id: int, content_hash: str) -> int:
         return session.execute(statement).scalar_one()
 
 
-def enrich_pending(limit: int) -> int:
+def analysis_state_expressions():
     current_analysis = (
         select(JobAnalysis.id)
         .where(
@@ -49,21 +49,25 @@ def enrich_pending(limit: int) -> int:
         .exists()
     )
 
-    exhausted_attempts = (
-        select(JobAnalysisFailure.job_id)
+    failure_count = (
+        select(JobAnalysisFailure.failure_count)
         .where(
             JobAnalysisFailure.job_id == Job.id,
             JobAnalysisFailure.content_hash == Job.content_hash,
             JobAnalysisFailure.model_version == MODEL_NAME,
             JobAnalysisFailure.prompt_version == PROMPT_VERSION,
-            JobAnalysisFailure.failure_count >= MAX_FAILURES,
         )
-        .exists()
+        .scalar_subquery()
     )
 
+    return current_analysis, func.coalesce(failure_count, 0)
+
+
+def enrich_pending(limit: int) -> int:
+    current_analysis, failure_count = analysis_state_expressions()
     statement = (
         select(Job.id, Job.content_hash, Job.title, Job.description_text)
-        .where(Job.is_active.is_(True), ~current_analysis, ~exhausted_attempts)
+        .where(Job.is_active.is_(True), ~current_analysis, failure_count < MAX_FAILURES)
         .order_by(Job.id)
         .limit(limit)
     )
