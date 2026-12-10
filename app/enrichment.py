@@ -1,4 +1,5 @@
 import argparse
+import os
 import re
 
 
@@ -15,6 +16,10 @@ from app.jobs import MODEL_NAME, PROMPT_VERSION, Seniority
 from app.models import Job, JobAnalysis
 
 client = Client(timeout=120)
+OLLAMA_OPTIONS = {"temperature": 0}
+if threads := os.getenv("OLLAMA_NUM_THREAD"):
+    # Leave CPU cores free when Ollama shares a laptop with other work.
+    OLLAMA_OPTIONS["num_thread"] = int(threads)
 
 LEVEL_MARKERS: dict[Seniority, re.Pattern[str]] = {
     "junior": re.compile(
@@ -49,7 +54,7 @@ def analyze_seniority(title: str, description: str) -> SeniorityAnalysis:
         model=MODEL_NAME,
         think=False,
         format=SeniorityAnalysis.model_json_schema(),
-        options={"temperature": 0},
+        options=OLLAMA_OPTIONS,
         messages=[
             {
                 "role": "system",
