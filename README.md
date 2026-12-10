@@ -177,8 +177,9 @@ This example exports up to two matching listings from the public Conga board. Th
 # Verify a complete crawl and export for one board.
 python -m app.sync_greenhouse conga --dry-run
 
-# Sync both boards, then analyze up to 10 pending active jobs across sources.
-python -u -m app.refresh_jobs conga insurify --limit 10
+# Sync two Greenhouse boards and one SmartRecruiters company,
+# then analyze up to 10 pending active jobs across sources.
+python -u -m app.refresh_jobs conga insurify smartrecruiters:BoschGroup --limit 10
 ```
 
 A refresh prints one `Board: ...` summary per board and one `Selected ..., saved ..., failed ...` summary for enrichment. A job is eligible when its original location mentions `Bulgaria` or `България` or resolves to a known Bulgarian city, so `Sofia - Hybrid` is kept. Each successful full sync compares existing records against the eligible jobs in the board's verified export, then marks missing listings from that board inactive in the same transaction. A job that moves abroad is deactivated and is reactivated if it returns. Empty, incomplete, or duplicate exports fail validation.
@@ -188,7 +189,7 @@ Every board is attempted even when an earlier one fails. Enrichment runs when at
 To schedule the refresh on Linux, open `crontab -e` and add a single line. Replace `/absolute/path/to/junior-job-radar` with your checkout path. This example runs daily at 09:00 in the cron daemon's time zone. Leave PostgreSQL and Ollama running at the scheduled time.
 
 ```cron
-0 9 * * * cd /absolute/path/to/junior-job-radar && /usr/bin/flock -n "$HOME/.junior-job-radar-refresh.lock" .venv/bin/python -u -m app.refresh_jobs conga insurify --limit 10 >> "$HOME/junior-job-radar-refresh.log" 2>&1
+0 9 * * * cd /absolute/path/to/junior-job-radar && /usr/bin/flock -n "$HOME/.junior-job-radar-refresh.lock" .venv/bin/python -u -m app.refresh_jobs conga insurify smartrecruiters:BoschGroup --limit 10 >> "$HOME/junior-job-radar-refresh.log" 2>&1
 ```
 
 Use `tail -n 40 ~/junior-job-radar-refresh.log` after the scheduled time to verify the two board summaries and the batch result.
@@ -200,7 +201,7 @@ python -m app.sync_smartrecruiters BoschGroup --dry-run
 python -m app.sync_smartrecruiters BoschGroup
 ```
 
-The argument is the company identifier from its public careers URL, such as `jobs.smartrecruiters.com/BoschGroup`. Other companies with Bulgarian postings include `Experian`, `Ubisoft2`, and `Sutherland`. The available postings can change. The command fetches every public posting in Bulgaria page by page, then each posting's details. It writes nothing if the list changes during paging, an ID repeats or is malformed, or a posting is no longer active or in Bulgaria. Saved jobs go through the same board snapshot as Greenhouse. This source is not part of `refresh_jobs` yet.
+The argument is the company identifier from its public careers URL, such as `jobs.smartrecruiters.com/BoschGroup`. Other companies with Bulgarian postings include `Experian`, `Ubisoft2`, and `Sutherland`. The available postings can change. The command fetches every public posting in Bulgaria page by page, then each posting's details. It writes nothing if the list changes during paging, an ID repeats or is malformed, or a posting is no longer active or in Bulgaria. Saved jobs go through the same board snapshot as Greenhouse. To include a company in the refresh, pass it as `smartrecruiters:<company>`. A name without a prefix is a Greenhouse board.
 
 ### Check the backlog and board syncs
 
