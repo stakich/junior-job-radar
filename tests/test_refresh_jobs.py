@@ -57,3 +57,28 @@ def test_limit_out_of_range_is_rejected(monkeypatch, limit):
 
     with pytest.raises(SystemExit):
         refresh.main()
+
+
+def test_each_source_runs_its_own_sync_module(monkeypatch):
+    commands = []
+    monkeypatch.setattr(
+        refresh.subprocess, "run",
+        lambda command, check: commands.append(command[-2:]) or subprocess.CompletedProcess(command, 0),
+    )
+    monkeypatch.setattr(refresh, "enrich_pending", lambda limit: None)
+    monkeypatch.setattr(sys, "argv", ["refresh_jobs", "conga", "smartrecruiters:BoschGroup"])
+
+    refresh.main()
+
+    assert commands == [
+        ["app.sync_greenhouse", "conga"],
+        ["app.sync_smartrecruiters", "BoschGroup"],
+    ]
+
+
+def test_unknown_source_is_rejected_before_any_sync(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["refresh_jobs", "conga", "lever:acme"])
+    monkeypatch.setattr(refresh.subprocess, "run", lambda *a, **k: pytest.fail("ran a board"))
+
+    with pytest.raises(SystemExit):
+        refresh.main()
