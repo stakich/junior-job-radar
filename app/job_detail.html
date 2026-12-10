@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Детайли за обява · Junior Job Radar</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5f8;
+      color: #17243b;
+      font: 1rem/1.5 "Instrument Sans", system-ui, sans-serif;
+    }
+    main { max-width: 52rem; margin: 3rem auto; padding: 0 1rem; }
+    article {
+      margin-top: 1rem;
+      padding: clamp(1rem, 4vw, 2rem);
+      border: 1px solid #d5dce7;
+      border-radius: .75rem;
+      background: white;
+      overflow-wrap: anywhere;
+    }
+    section { margin-top: 1.5rem; }
+    h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.4rem); line-height: 1.2; }
+    h2 { margin: 0 0 .5rem; font-size: 1.2rem; }
+    #company, #location { margin: .25rem 0; color: #46566e; }
+    #inactive { padding: .65rem .85rem; background: #fff3d4; border-radius: .5rem; }
+    a { color: #2047a7; }
+    a:focus-visible { outline: 2px solid #2047a7; outline-offset: 3px; }
+    dl { margin-bottom: 0; }
+    dt { font-weight: 600; }
+    dd { margin: .25rem 0 1rem; }
+    blockquote {
+      margin: .5rem 0 0;
+      padding-left: .75rem;
+      border-left: 3px solid #8794a8;
+    }
+    blockquote, #description { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <main>
+    <a id="back" href="/">← Към резултатите</a>
+    <p id="status" role="status">Зареждане…</p>
+
+    <article id="job" hidden>
+      <h1 id="title"></h1>
+      <p id="company"></p>
+      <p id="location"></p>
+      <p id="inactive" hidden>Обявата вече е неактивна.</p>
+      <p id="source" hidden><a href="#" target="_blank" rel="noopener noreferrer">Оригинална обява</a></p>
+
+      <section>
+        <h2>AI анализ</h2>
+        <p id="no-analysis" hidden>Все още няма актуален анализ.</p>
+        <dl id="analysis" hidden>
+          <dt>Ниво</dt>
+          <dd><span id="seniority"></span><blockquote id="evidence" hidden></blockquote></dd>
+          <dt>Режим на работа</dt>
+          <dd><span id="work-mode"></span><blockquote id="work-mode-evidence" hidden></blockquote></dd>
+        </dl>
+      </section>
+
+      <section>
+        <h2>Описание</h2>
+        <div id="description"></div>
+      </section>
+    </article>
+  </main>
+
+  <script>
+    const status = document.querySelector("#status");
+    const seniorityLabels = new Map([
+      ["intern", "Стаж"],
+      ["junior", "Младши"],
+      ["mid", "Средно ниво"],
+      ["senior", "Старши"],
+      ["both", "Стаж или младши"],
+      ["other", "Друго ниво"],
+      ["unknown", "Неопределено ниво"],
+    ]);
+    const workModeLabels = new Map([
+      ["onsite", "В офис"],
+      ["hybrid", "Хибридно"],
+      ["remote", "Дистанционно"],
+      ["unknown", "Неопределен режим"],
+    ]);
+
+    document.querySelector("#back").href = `/${window.location.search}`;
+
+    function showEvidence(selector, evidence) {
+      const quote = document.querySelector(selector);
+      quote.textContent = evidence || "";
+      quote.hidden = !evidence;
+    }
+
+    async function loadJob() {
+      try {
+        const response = await fetch(`/api/v1${window.location.pathname}`);
+        if (response.status === 404) {
+          status.textContent = "Обявата не е намерена.";
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const job = await response.json();
+        document.title = `${job.title} · Junior Job Radar`;
+        document.querySelector("#title").textContent = job.title;
+        document.querySelector("#company").textContent = job.company;
+        document.querySelector("#location").textContent = job.location_raw || job.city || "Локацията не е посочена.";
+        document.querySelector("#description").textContent = job.description_text || "Няма описание.";
+        document.querySelector("#inactive").hidden = job.is_active;
+
+        let originalUrl;
+        try {
+          originalUrl = new URL(job.url);
+        } catch {
+          // Leave the original link hidden.
+        }
+        if (originalUrl && ["https:", "http:"].includes(originalUrl.protocol)) {
+          document.querySelector("#source a").href = originalUrl.href;
+          document.querySelector("#source").hidden = false;
+        }
+
+        const analysis = job.analysis;
+        document.querySelector("#no-analysis").hidden = analysis !== null;
+        document.querySelector("#analysis").hidden = analysis === null;
+        if (analysis) {
+          document.querySelector("#seniority").textContent = seniorityLabels.get(analysis.seniority) ?? "Няма данни за нивото";
+          document.querySelector("#work-mode").textContent = workModeLabels.get(analysis.work_mode) ?? "Няма данни за режима";
+          showEvidence("#evidence", analysis.evidence);
+          showEvidence("#work-mode-evidence", analysis.work_mode_evidence);
+        }
+
+        status.textContent = "";
+        status.hidden = true;
+        document.querySelector("#job").hidden = false;
+      } catch (error) {
+        console.error("Could not load job details", error);
+        status.textContent = "Обявата не се зареди. Презареди страницата, за да опиташ отново.";
+      }
+    }
+
+    loadJob();
+  </script>
+</body>
+</html>
