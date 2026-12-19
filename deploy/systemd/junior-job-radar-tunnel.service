@@ -1,0 +1,13 @@
+# Keeps an SSH tunnel from this laptop to the server's PostgreSQL: localhost:5435 -> server 127.0.0.1:5432.
+# Needs a "Host junior-job-radar" entry in ~/.ssh/config. Install: see "Deploy to a server" in README.md.
+[Unit]
+Description=Junior Job Radar: SSH tunnel to the server database
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:5435:127.0.0.1:5432 junior-job-radar
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
