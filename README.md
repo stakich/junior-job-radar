@@ -279,6 +279,22 @@ To deploy a new version: `git pull && docker compose -f compose.prod.yaml up -d 
 
 The swap file keeps a 1 GB server from running out of memory while it builds the image.
 
+On the laptop that runs Ollama, add an SSH alias and start the tunnel. The refresh cron job and the analysis timer then write to the server database:
+
+```bash
+cat >> ~/.ssh/config <<'CONF'
+Host junior-job-radar
+    HostName <server IP>
+    User ubuntu
+    IdentityFile ~/.ssh/junior-job-radar.pem
+    IdentitiesOnly yes
+CONF
+cp deploy/systemd/junior-job-radar-tunnel.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now junior-job-radar-tunnel.service
+```
+
+In the laptop's `.env`, set `DATABASE_URL=postgresql+psycopg://job_radar:<server password>@127.0.0.1:5435/job_radar`. The password is in the server's `.env`.
+
 ## HTTP endpoints
 
 | Method | Path | Behavior |
