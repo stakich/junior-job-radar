@@ -2,6 +2,8 @@
 
 Junior Job Radar is a Python portfolio project that collects job listings, stores them in PostgreSQL, and extracts seniority and work mode from their titles and descriptions with a local language model. A FastAPI service exposes the listings and their saved analyses through a JSON API and a small search page. The demo uses [Fake Python Jobs](https://realpython.github.io/fake-jobs/), local HTML fixtures for structured job posting discovery, the public Conga and Insurify job boards on Greenhouse, and public SmartRecruiters postings.
 
+See the [case study](docs/case-study.md) for the problem, the design decisions, and the results.
+
 ## Features
 
 - Scrape Fake Python Jobs or start from a listing URL with `JobPosting` JSON-LD.
