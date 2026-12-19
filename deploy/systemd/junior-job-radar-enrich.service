@@ -8,4 +8,4 @@ ConditionACPower=true
 Type=oneshot
 WorkingDirectory=%h/PycharmProjects/junior-job-radar
 # Shares the refresh lock, so it never runs next to the 09:00 refresh; -E 0: a busy lock is not a failure.
-ExecStart=/usr/bin/flock -n -E 0 %h/.junior-job-radar-refresh.lock %h/PycharmProjects/junior-job-radar/.venv/bin/python -u -m app.enrich_batch --limit 10
+ExecStart=/usr/bin/flock -n -E 0 %h/.junior-job-radar-refresh.lock %h/PycharmProjects/junior-job-radar/.venv/bin/python -u -m app.enrich_batch --limit 30
