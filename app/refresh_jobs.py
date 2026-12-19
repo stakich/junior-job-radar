@@ -8,6 +8,7 @@ from app.enrich_batch import enrich_pending
 SYNC_MODULES = {
     "greenhouse": "app.sync_greenhouse",
     "smartrecruiters": "app.sync_smartrecruiters",
+    "recruitee": "app.sync_recruitee",
 }
 
 
@@ -18,7 +19,7 @@ def main() -> None:
     parser.add_argument(
         "board",
         nargs="+",
-        help="Greenhouse board token, or SOURCE:NAME such as smartrecruiters:BoschGroup",
+        help="Greenhouse board token, or SOURCE:NAME such as smartrecruiters:BoschGroup or recruitee:accedia",
     )
     parser.add_argument("--limit", type=int, default=10, help="Maximum jobs to analyze")
     args = parser.parse_args()
