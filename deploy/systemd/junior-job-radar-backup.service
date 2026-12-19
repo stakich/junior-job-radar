@@ -1,0 +1,7 @@
+# Backs up the server database to ~/backups/junior-job-radar. Install: see "Deploy to a server" in README.md.
+[Unit]
+Description=Junior Job Radar: back up the server database
+
+[Service]
+Type=oneshot
+ExecStart=%h/PycharmProjects/junior-job-radar/deploy/backup-db.sh
