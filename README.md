@@ -189,8 +189,10 @@ Every board is attempted even when an earlier one fails. Enrichment runs when at
 To schedule the refresh on Linux, open `crontab -e` and add a single line. Replace `/absolute/path/to/junior-job-radar` with your checkout path. This example runs daily at 09:00 in the cron daemon's time zone. Leave PostgreSQL and Ollama running at the scheduled time.
 
 ```cron
-0 9 * * * cd /absolute/path/to/junior-job-radar && /usr/bin/flock -n "$HOME/.junior-job-radar-refresh.lock" .venv/bin/python -u -m app.refresh_jobs conga insurify smartrecruiters:BoschGroup --limit 10 >> "$HOME/junior-job-radar-refresh.log" 2>&1
+0 9 * * * cd /absolute/path/to/junior-job-radar && /usr/bin/flock -w 1800 "$HOME/.junior-job-radar-refresh.lock" .venv/bin/python -u -m app.refresh_jobs conga insurify smartrecruiters:BoschGroup --limit 10 >> "$HOME/junior-job-radar-refresh.log" 2>&1
 ```
+
+`flock -w 1800` waits up to 30 minutes for a running analysis batch to finish, so the refresh is not skipped for the day.
 
 Use `tail -n 40 ~/junior-job-radar-refresh.log` after the scheduled time to verify the two board summaries and the batch result.
 
