@@ -295,6 +295,15 @@ systemctl --user daemon-reload && systemctl --user enable --now junior-job-radar
 
 In the laptop's `.env`, set `DATABASE_URL=postgresql+psycopg://job_radar:<server password>@127.0.0.1:5435/job_radar`. The password is in the server's `.env`.
 
+To back up the server database to the laptop every day and keep the last 14 dumps in `~/backups/junior-job-radar`:
+
+```bash
+cp deploy/systemd/junior-job-radar-backup.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now junior-job-radar-backup.timer
+```
+
+To restore a dump on the server: `ssh junior-job-radar 'docker exec -i junior-job-radar-db-1 pg_restore -U job_radar -d job_radar --clean --if-exists --no-owner' < ~/backups/junior-job-radar/<date>.dump`.
+
 ## HTTP endpoints
 
 | Method | Path | Behavior |
