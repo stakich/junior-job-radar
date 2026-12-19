@@ -4,6 +4,12 @@ Junior Job Radar is a Python portfolio project that collects job listings, store
 
 See the [case study](docs/case-study.md) for the problem, the design decisions, and the results.
 
+Live demo: http://13.51.109.57
+
+| Search for junior roles | Saved analysis with its quoted evidence |
+| --- | --- |
+| ![Search results filtered to junior roles](docs/images/search.png) | ![Job detail page with the level and the quote that supports it](docs/images/job-detail.png) |
+
 ## Features
 
 - Scrape Fake Python Jobs or start from a listing URL with `JobPosting` JSON-LD.
