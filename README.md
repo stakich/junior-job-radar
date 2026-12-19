@@ -259,6 +259,26 @@ python -m app.evaluate_enrichment
 
 The command analyzes 16 labeled Bulgarian and English job ads from `evaluations/enrichment.jsonl` and prints how many seniority labels, work modes, and quotes match. It exits with `1` when any case is wrong and `2` when Ollama is unreachable. Run it before changing the model or prompt version.
 
+## Deploy to a server
+
+`compose.prod.yaml` runs PostgreSQL and the web app on one Ubuntu server. The app applies migrations on start and serves the site on port 80. PostgreSQL listens only on the server itself. The laptop that runs Ollama reaches it through an SSH tunnel.
+
+On the server, once:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker ubuntu   # log out and back in
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+git clone https://github.com/stakich/junior-job-radar.git && cd junior-job-radar
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+docker compose -f compose.prod.yaml up -d --build
+```
+
+To deploy a new version: `git pull && docker compose -f compose.prod.yaml up -d --build`.
+
+The swap file keeps a 1 GB server from running out of memory while it builds the image.
+
 ## HTTP endpoints
 
 | Method | Path | Behavior |

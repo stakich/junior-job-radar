@@ -1,0 +1,9 @@
+.git
+.venv
+.env
+.idea
+.claude
+graphify-out
+tests
+evaluations
+**/__pycache__
