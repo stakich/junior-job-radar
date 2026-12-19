@@ -205,6 +205,15 @@ python -m app.sync_smartrecruiters BoschGroup
 
 The argument is the company identifier from its public careers URL, such as `jobs.smartrecruiters.com/BoschGroup`. Other companies with Bulgarian postings include `Experian`, `Ubisoft2`, and `Sutherland`. The available postings can change. The command fetches every public posting in Bulgaria page by page, then each posting's details. It writes nothing if the list changes during paging, an ID repeats or is malformed, or a posting is no longer active or in Bulgaria. Saved jobs go through the same board snapshot as Greenhouse. To include a company in the refresh, pass it as `smartrecruiters:<company>`. A name without a prefix is a Greenhouse board.
 
+### Sync Recruitee offers
+
+```bash
+python -m app.sync_recruitee accedia --dry-run
+python -m app.sync_recruitee accedia
+```
+
+The argument is the subdomain from the company's careers URL, such as `accedia.recruitee.com`. One request returns every published offer, and the command keeps those in Bulgaria. It writes nothing if an ID repeats or an offer has no title, description, or URL. To include a company in the refresh, pass it as `recruitee:<company>`.
+
 ### Check the backlog and board syncs
 
 ```bash
@@ -292,6 +301,7 @@ Page numbers start at 1, and page size is limited to 100. Invalid path or query 
 | `app/locations.py` | Shared Greenhouse and API city aliases |
 | `app/sync_greenhouse.py` | Verified full Greenhouse board crawl |
 | `app/sync_smartrecruiters.py` | Verified SmartRecruiters company sync for Bulgaria |
+| `app/sync_recruitee.py` | Verified Recruitee company sync for Bulgaria |
 | `app/board_sync.py` | Shared snapshot save, deactivation of missing listings, board lock, and sync time |
 | `app/status.py` | Analysis backlog and board sync status as JSON |
 | `app/refresh_jobs.py` | Sequential board syncs followed by a single enrichment batch |
